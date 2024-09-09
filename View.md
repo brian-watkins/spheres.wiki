@@ -11,28 +11,31 @@ or SVG elements.
 
 Application logic is defined using state primitives provided by
 `spheres/store`. Browser events trigger handlers that produce messages
-that will be dispatched automatically to the application Store. These
+that will be dispatched automatically to the application `Store`. These
 messages in turn trigger state updates that are automatically propagated
-to update the view as necessary. And `spheres/view` will only
+to update the view as necessary. `spheres/view` will only
 update those parts of the view that depend on state that has changed.
 
 The views created with `spheres/view` are composed of synchronous
 functions. Furthermore, all state is handled in terms of `spheres/store`
-State Tokens. There are no components, only view-generating functions.
+State Tokens. There are no components; there are no props; there are no
+hooks. There are only view-generating functions that reference State Tokens.
 
-Views may depend on state in two ways.
+View functions can reference State Tokens in two says. 
 
-First, if the *structure* of some view depends on state, then a function
-can be provided that defines a view based on state. Whenever the referenced
-state tokens come to represent a new value, the function will be run and
-the view will be patched to match the newly generated view.
-
-Second, if the *value* of some element attribute or text node depends on
-state, then a function can be provided that generates this value based on
-state. In such a case, the attribute's value -- and
+First, the value of a particular HTML attribute or text node can depend
+on state. In this case, a function can be provided that generates this
+value based on state. In such a case, the attribute's value -- and
 only the attribute's value -- will be updated whenever the referenced
 state tokens come to represent a new value. The same is true for text
 nodes associated with an element.
+
+Second, the structure of some view can depend on state. For example,
+one might want to show one of several possible views based on program
+state at a given time. Or, one might want to show a list of items, each
+of which is provided by some array of state values. In these cases,
+`spheres/view` will dynamically update the structure of the view when the
+referenced state tokens come to represent a new value.
 
 In these ways, the areas of the View that depend on state can be specified
 precisely and updates will be performed in those areas only. This is what
@@ -51,12 +54,12 @@ view that will be re-rendered.
 
 
 ```
-import { htmlTemplate, renderToDOM } from "spheres/view";
+import { HTMLBuilder } from "spheres/view";
 import { container, update } from "spheres/store";
 
 const clickCount = container({ initialValue: 0 })
 
-const counter = htmlTemplate(() => root =>
+function counter(root: HTMLBuilder) {
   root.main(el => {
     el.children
       .p(el => {
@@ -67,9 +70,9 @@ const counter = htmlTemplate(() => root =>
         el.children.textNode("Count!")
       })
   })
-)
+}
 
-renderToDOM(new Store(), document.getElementById("app")!, counter())
+renderToDOM(new Store(), document.getElementById("app")!, counter)
 ```
 
 See more examples [here](https://github.com/brian-watkins/spheres/tree/main/examples).
@@ -81,10 +84,9 @@ of HTML or SVG elements.
 
 ### Building Views
 
-In `spheres/view`, views are *functions*. Think of these functions
-as *templates* that are used to generate HTML as necessary when a view is
-rendered -- either to the DOM in a web browser or to a string when rendered
-on the server.
+In `spheres/view`, views are *functions*, which are used to generate
+HTML as necessary when a view is rendered -- either to the DOM in a
+web browser or to a string when rendered on the server.
 
 In general, views are created by calling functions on an `HTMLBuilder` or
 `SVGBuilder` to build up a view. 
@@ -96,76 +98,55 @@ type SVGView = (root: SVGBuilder) => void
 
 Both `HTMLBuilder` and `SVGBuilder` expose functions named for HTML or SVG
 elements, respectively. Each element function takes a configuration function
-that has one argument, `ConfigurableElement`. A `ConfigurableElement` exposes
+that has one argument: `ConfigurableElement`. A `ConfigurableElement` exposes
 two properties `config` and `children` which allow for setting the attributes
 of the element and its child elements. Chain attributes to add more. To build
 child elements, chain calls to the appropriate element function and follow
 the same procedure for each, passing in to the element function a configuration
 function.
 
-View functions can be used in two ways to build a template. Let's consider an
-example to show how this works. Suppose we'd like to build a view that displays
-a list of items. 
+Let's consider an example to show how view functions work. Suppose we'd like
+to build a view that displays a list of items, which are stored in a container.
 
-First let's build a view template to display an item. We will use
-`htmlTemplate` to generate a function that can be called to produce
-the item view. We'll specify that this template function should take
-one argument, which is the `Item` itself.
-
-```
-const itemView = htmlTemplate((withArgs: WithArgs<Item>) => {
-  return (root: HTMLBuilder) => {
-    root.div(el => {
-      el.config
-        .class("bg-red-500")
-      el.children
-        .textNode(withArgs(item => item.name))
-    })
-  }
-})
-```
-
-Note that the argument passed to `htmlTemplate` is a function that has
-an optional argument of type `WithArgs<T>` where `T` is some type that
-characterizes the arguments required to build the view. The `withArgs`
-value is itself a function that wraps reactive queries passed to stateful
-attributes or text nodes. This allows you to use the arguments when defining
-the queries that produce the values for attributes or text nodes.
- 
-The value of `itemView` is a function that we can call with the expected
-arguments, to produce an `HTMLTemplateView` (or `SVGTemplateView`), which
-can be rendered via the `zone` function.
-
-Now let's create the view for the list of items. Note that, in this case,
-the *structure* of the view depends on state, namely, the list of items to
-display. We cannot use an `htmlTemplate` in this case because that produces
-views that have a static structure with attribute values or text that depend
-on state. Here, we'll write a function that generates an `HTMLView` based
-on state:
+First, let's build a simple view to display our list.
 
 ```
 const myItems = container<Array<Item>>({ initialValue: [] })
 
-function listView(get: GetState): HTMLView {
-  const items = get(myItems)
+function listView(root: HTMLBuilder) {
+  root.ul(el => {
+    el.children.zones(get => get(myItems), itemView)
+  })
+}
+```
 
+Notice the use of the `zones` function. Here we provide a reactive query
+that returns an Array of Item objects. A state token representing each
+item will be passed to the `itemView` function for rendering.
+
+Now, let's define the `itemView` function
+
+```
+function itemView(item: State<Item>): HTMLView {
   return (root: HTMLBuilder) => {
-    root.ul(el => {
-      for (const item of items) {
-        el.children.li(el => {
-          el.children
-            .zone(itemView(item))
-        })
-      }
+    root.li(el => {
+      el.config
+        .class("bg-red-500")
+      el.children
+        .textNode(get => get(item).name)
     })
   }
 }
 ```
 
-Each time the `myItems` state token comes to reference a new value, this
-function will be executed to generate a view and the existing view will be
-patched accordingly. Note that we are calling our `itemView` template function
-with each item and adding the result to our list view via the `zone` function.
+This function *returns* an `HTMLView`, which is just a function that operates
+on an `HTMLBuilder`. Notice that this function simply renders an `li` element
+with text that is based on the `Item`. The item token is just like any other
+state token and can be used in reactive queries, as we see here.
+
+Each time the `myItems` state token comes to reference a new value, the
+view will be updated accordingly. `spheres/view` tracks items in the list
+so that it will update only those items that actually change.
 
 Now we have a view that will automatically re-render as the list of items
 referenced by the `myItems` state token changes. We render this in a browser
@@ -208,10 +189,11 @@ useful for working with custom elements.
 To add text call the `textNode` function
 
 ```
-(root: HTMLBuilder) =>
+function view(root: HTMLBuilder) {
   root.p(el => {
     el.children.textNode("My paragraph!")
   })
+}
 ```
 
 A textNode may take a string value or a `Stateful<string>`, which is a function
@@ -221,10 +203,11 @@ For example:
 ```
 const content = container({ initialValue: "hello!" })
 
-(root: HTMLBuilder) =>
+function view(root: HTMLBuilder) {
   root.p(({ config, children }) => {
     children.textNode((get) => get(content))
   })
+}
 ```
 
 Here, the `p` element's text content -- and only the text content -- will
@@ -232,32 +215,68 @@ update whenever the `content` state token comes to represent a new value.
 
 #### zone
 
-Use the `zone` function to compose View-generating functions into more
-complicated structures. For rendering purposes, a Zone is an autonomous
-area that is treated like an opaque block. Any patching based on state
-updates occurs inside the Zone; from the perspective of the parent element,
-a zone is just a block of HTML that can be added, deleted, or rearranged
-with respect to other content. If the parent element needs to reorder
-zone elements, a key must be provided when defining the zones -- otherwise
-the renderer will not be able to distinguish these elements.
+Use the `zone` function to compose small View functions into more
+complicated structures.
 
-`zone` can take a function that produces a view based on state:
+`zone` takes an `HTMLView` or an `SVGView` depending on whether you are using
+an `HTMLBuilder` or an `SVGBuilder`:
+
+
+#### zones
+
+Use the `zones` function to render a list of items based on state.
+
+`zones` takes a function that produces an `Array<T>` and a another render function
+that takes a `State<T>` and produces an `HTMLView` (or `SVGView`). Optionally,
+the render function can take a second argument that is a `State<number>` that
+represents the index of the item in the list.
+
 ```
-(get: GetState) => HTMLView
-(get: GetState) => SVGView
+const items = container<Array<Item>>({ initialValue: [] })
+
+function view(root: HTMLBuilder) {
+  root.ul(el => {
+    el.children.zones(get => get(items), itemView)
+  })
+}
+
+function itemView(item: State<Item>, index: State<number>): HTMLView {
+  return (root: HTMLBuilder) => {
+    root.li(el => {
+      el.children.textNode(get => {
+        return `${get(item)} is at index ${get(index)}`
+      })
+    })
+  }
+}
 ```
-where `GetState` is a function of the type `(state: State<T, M>) => T`
-that provides a way to get values from `spheres/store` State Tokens.
 
-Alternatively, `zone` takes the result of calling a template function
-generated via `htmlTemplate` or `svgTemplate`.
 
-In either case, whenever the referenced state tokens come to represent
-a new value, the view will update and the DOM will be patched accordingly.
+#### zoneWhich
 
-The `zone` function circumscribes an area of the DOM needed for patching
-based on state updates, so that only those parts of the view that should
-be updated will be updated.
+Use `zoneWhich` to select a particular view to render based on state.
+
+`zoneWhich` takes a selector function that returns a key from an object
+of named views. Here's an example:
+
+```
+type Route = "home" | "account" | "messages"
+
+const route = container<Route>({ initialValue: "home" })
+
+function view (root: HTMLBuilder) {
+  root.div(el => {
+    el.children.zoneWhich(get => get(route), {
+      home: homeView,
+      account: accountView,
+      messages: messageView
+    })
+  })
+}
+```
+
+Each named view is simply an `HTMLView` or an `SVGView` depending on whether an
+`HTMLBuilder` or `SVGBuilder` is being used.
 
 
 ### Stateful Attributes
@@ -273,11 +292,14 @@ which is just a function based on state that produces a value. For example,
 to change the class of an element based on some state:
 
 ```
-(root: HTMLBuilder) =>
+const isError = container({ initialValue: false })
+
+function view(root: HTMLBuilder) {
   root.div({ config } => {
     config
       .class((get) => get(isError) ? "error-class" : "ok-class")
   })
+}
 ```
 
 Once this View is rendered, the class attribute -- and only the class
@@ -298,11 +320,12 @@ Create an arbitrary attribute by providing a name and string or `Stateful<string
 value to the `attribute` function.
 
 ```
-(root: HTMLBuilder) =>
+function view (root: HTMLBuilder) {
   root.div({ config } => {
     config
       .attribute("my-attr", "my-value")
   })
+}
 
 // Generates
 //
@@ -315,11 +338,12 @@ Provide a data attribute with the `dataAttribute` function. The value may be
 a `Stateful<string>`.
 
 ```
-(root: HTMLBuilder) =>
+function view (root: HTMLBuilder) {
   root.div({ config } => {
     config
       .dataAttribute("sports", "bowling")
   })
+}
 
 // Generates
 //
@@ -336,11 +360,12 @@ element. Any children set on the element will be ignored.
 Provide an aria attribute and value or `Stateful<string>` via the `aria` function.
 
 ```
-(root: HTMLBuilder) =>
+function view (root: HTMLBuilder) {
   root.div(({ config }) => {
     config
       .aria("hidden", "true")
   })
+}
 
 // Generates
 //
@@ -355,11 +380,14 @@ that will be automatically dispatched to the Store associated with this view (as
 set when invoking `renderToDOM` or `renderToString`).
 
 ```
-(root: HTMLBuilder) =>
+const myContainer = container({ initialValue: "hello" })
+
+function view (root: HTMLBuilder) {
   root.button(({ config }) => {
     config
       .on("click", () => write(myContainer, "some text"))
   })
+}
 ```
 
 ### Rendering Views

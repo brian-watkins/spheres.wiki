@@ -4,9 +4,15 @@ Separate application logic from state storage details to write simpler programs.
 
 ## Introduction
 
-`spheres/store` asks you to think of your program from two perspectives. First,
-think of the application logic -- all the variables and rules and relationships
-among program state -- then think of how that state is stored.
+`spheres/store` asks you to think of your program from two perspectives: the
+*application logic* and the *storage system*. 
+
+The application logic refers to all the rules and relationships among
+program state.
+
+The storage system defines how program state is fetched or persisted beyond
+the context of a particular invocation of a program.
+
 
 ### Application Logic
 
@@ -27,18 +33,13 @@ then the value represented by the Derived State Token will also change.
 **Containers** represent program *input*. All containers have an initial
 value, and the value they represent changes as *messages* referencing the
 container are written to the Store. The simplest message is just a new
-value of the appropriate type, but containers may have a reducer function
+value of the appropriate type, but containers may have an `update` function
 that takes a message of some type and generates a new value based on the
-current value. Containers may also have reactive constraints that produce new
-messages based on the values represented by other state tokens.
+current value.
 
 **Supplied State** represents read-only values that are supplied by
 the storage system, with the exception of an initial value that is
 supplied as part of the Supplied State definition.
-
-The *storage system* refers to some mechanism by which state is fetched
-and persisted. The implementation details of the storage system are defined
-independently of the application logic. We'll get to that in one moment.
 
 **Meta State** represents a value that describes the current state of some
 Supplied State or Container, with respect to the storage system that governs it.
@@ -48,6 +49,7 @@ persisted by the storage system, the container's meta state will be `pending`.
 If the storage system fails to persist the message, then the meta state
 will be `error`; if it succeeds, the meta state will be `ok`. Meta State can
 be referenced in reactive calculations just like any other State Token.
+
 
 ### Storage System
 
@@ -59,13 +61,6 @@ for future use. We will refer to this system as the *storage* system,
 even though it may provide values that are not technically 'stored',
 because most of the time this system exists to provide the program
 with a mechanism for persisting data between program runs.
-
-A program using `spheres/store` need not define any details about
-a storage system and it would work just fine. Such a program would begin
-with a set of state tokens, all representing some initial value. Changes
-in program state would occur by writing messages to the store that change
-the values represented by containers. Program state would remain in
-memory; once the program ends, it would be lost.
 
 `spheres/store` offers two methods for defining implementation details
 for the storage system.
@@ -84,20 +79,25 @@ State.
 Storage system details are defined on the store via the `useContainerHooks`
 and `useCommand` methods.
 
+A program using `spheres/store` is not required to define any details about
+a storage system. If no storage system is defined, program state will remain in
+memory during a program's execution; once the program ends, all state will be lost.
+
+
 ## An Example
 
 Consider a counter app. We could represent the logic of this program with
-one Container that starts with an initial value of 0 and has a reducer function
+one Container that starts with an initial value of 0 and has an update function
 that increments the count when receiving an `increment` message.
 
 ```
 const counter = container({
   initialValue: 0,
-  reducer: (message, current) => {
+  update: (message, current) => {
     if (message === "increment") {
-      return current + 1
+      return { value: current + 1 }
     } else {
-      return current
+      return { value: current }
     }
   }
 })
@@ -192,6 +192,10 @@ other state tokens. This calculation will be run any time one of the referenced
 state tokens come to represent a new value.
 
 #### Meta State
+
+Meta state is used to convey information from the storage syatem *about*
+supplied state or a container. Program authors do not create Meta state directly
+but may reference it in from a reactive query or an effect.
 
 Meta state is of type `State<Meta<M,E>>` where the `Meta` type is defined as follows:
 
@@ -324,7 +328,7 @@ Register `ContainerHooks` for a particular Container via the Store's
 `useContainerHooks` method.
 - The `onReady` hook is run the first time this `ContainerHooks` object
 is registered with a particular Container. Use the `onReady` hook to
-supply a value to the container or set's the container's meta status on
+supply a value to the container or set the container's meta status on
 app startup.
 - The `onWrite` hook is run whenever a *message* is written to the container
 by dispatching a message to the Store. The `onWrite` hook is not called
@@ -337,8 +341,8 @@ otherwise it is.
 
 ### Commands
 
-Commands are used to represent messages that must be sent from the application
-logic to the storage system.
+Commands are used to represent messages sent from the application logic
+to the storage system.
 
 Generate a command using the `command` function:
 
@@ -350,7 +354,7 @@ interface CommandInitializer<M> {
 function command<M>(initializer: CommandInitializer<M> = {}): Command<M>
 ```
 
-A command typically just serves as a way to capture type information
+A `Command<M>` typically just serves as a way to capture type information
 about the message (the `M` type) that must be passed when invoking it
 with the `exec` StoreMessage.
 
@@ -404,12 +408,13 @@ future updates.
 A `ReactiveEffect` implements an optional `init` function and a required `run`
 function that defines a *reactive* query. The `init` function is run after `onSubscribe`
 when the Effect is registered with the store via `useEffect`. The `run` function will be
-executed anytime the state tokens referenced in the definition come to represent a new value.
+executed anytime the state tokens referenced in the definition come to
+represent a new value.
 
 ### Store Messages
 
-Use the Store's `dispatch` method to send messages to the Store. There are
-several kinds of messages:
+Use the Store's `dispatch` method to send messages to the Store -- objects of type
+`StoreMessage`. There are several cases of `StoreMessage`:
 
 #### WriteMessage
 
@@ -462,20 +467,13 @@ many messages to the Store at once. The messages will be processed by the
 Store in the sequence specified.
 
 
-#### Rules
+#### UseMessage
 
 ```
-function rule<Q = undefined>(definition: (get: GetState, inputValue: Q) => StoreMessage<any>): Rule<Q>
-
-type RuleArg<Q> = Q extends undefined ? [] : [Q]
-
-function use<Q = undefined>(rule: Rule<Q>, ...input: RuleArg<Q>): UseMessage
+function use(rule: (get: GetState) => StoreMessage<any> | undefined): UseMessage
 ```
 
-Create a `Rule` with the `rule` function. A Rule is invoked with some optional
-argument by dispatching a `UseMessage` (generated with the `use` function)
-to the Store.
-
-A Rule can reference the values of other State Tokens but it is *not*
-reactive. Use a Rule to generate a StoreMessage when that message depends
-on the values represented by some State Tokens.
+Generate a `UseMessage` with the `use` function. Use this to generate an
+arbitrary message based on querying the store (via the `GetState` function).
+The generated message will be dispatched to the store immediately after
+the `UseMessage` is processed.
