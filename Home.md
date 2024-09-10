@@ -5,8 +5,8 @@ Write browser-based web applications using Typescript. Spheres features:
 - a declarative view framework that supports fine-grained reactive updates
 
 Check out this wiki for the documentation.
-- [spheres/store](./Store.md)
-- [spheres/view](./View.md)
+- [spheres/store](Store)
+- [spheres/view](View)
 
 
 ## Getting Started
