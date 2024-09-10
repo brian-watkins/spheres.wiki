@@ -4,9 +4,9 @@ Write browser-based web applications using Typescript. Spheres features:
 - state management that separates application logic from state storage details
 - a declarative view framework that supports fine-grained reactive updates
 
-Check out this wiki for the documentation.
-- [spheres/store](Store)
-- [spheres/view](View)
+Spheres is divided into two main modules.
+- `spheres/store` provides state management. [Docs](Store)
+- `spheres/view` provides a framework for building browser-based views. [Docs](View)
 
 
 ## Getting Started
