@@ -8,6 +8,35 @@ Check out this wiki for the documentation.
 - [spheres/store](./Store.md)
 - [spheres/view](./View.md)
 
+
+## Getting Started
+
+Spheres is a node package for writing browser-based web applications using Typescript,
+so to really get started you'll need some way to package up, build, and run your
+application in the browser.
+
+We recommend using [vite](https://vitejs.dev) as your build tool and dev
+web server.
+
+While there are many ways to setup a project with vite, you can get started
+quickly by using the `vanilla-ts` vite template to create a typescript project.
+
+```
+npm create vite@latest my-spheres-app -- --template vanilla-ts
+```
+
+Within the `my-spheres-app` directory, install spheres:
+
+```
+$ npm install --save spheres
+```
+
+Then replace `src/main.ts` with a `spheres/view` program. You can use the example
+below for reference.
+
+Enjoy!
+
+
 ## Example
 
 Here's a simple counter app:
@@ -36,30 +65,3 @@ renderToDOM(new Store(), document.getElementById("app"), counter)
 ```
 
 Find [more examples here](https://github.com/brian-watkins/spheres/tree/main/examples).
-
-
-## Getting Started
-
-Spheres is a node package for writing browser-based web applications using Typescript,
-so to really get started you'll need some way to package up, build, and run your
-application in the browser.
-
-We recommend installing [vite](https://vitejs.dev) to use as your build tool and dev
-web server.
-
-You can create a new project with typescript using the `vanilla-ts` template, like so:
-
-```
-npm create vite@latest my-spheres-app -- --template vanilla-ts
-```
-
-Within the `my-spheres-app` directory, install spheres:
-
-```
-$ npm install --save spheres
-```
-
-Then replace `src/main.ts` with a `spheres/view` program. You can use the example
-above for reference. 
-
-Finally, enjoy!
