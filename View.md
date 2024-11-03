@@ -115,12 +115,12 @@ const myItems = container<Array<Item>>({ initialValue: [] })
 
 function listView(root: HTMLBuilder) {
   root.ul(el => {
-    el.children.zones(get => get(myItems), itemView)
+    el.children.subviews(get => get(myItems), itemView)
   })
 }
 ```
 
-Notice the use of the `zones` function. Here we provide a reactive query
+Notice the use of the `subviews` function. Here we provide a reactive query
 that returns an Array of Item objects. A state token representing each
 item will be passed to the `itemView` function for rendering.
 
@@ -213,20 +213,20 @@ function view(root: HTMLBuilder) {
 Here, the `p` element's text content -- and only the text content -- will
 update whenever the `content` state token comes to represent a new value.
 
-#### zone
+#### subview
 
-Use the `zone` function to compose small View functions into more
+Use the `subview` function to compose small View functions into more
 complicated structures.
 
-`zone` takes an `HTMLView` or an `SVGView` depending on whether you are using
+`subview` takes an `HTMLView` or an `SVGView` depending on whether you are using
 an `HTMLBuilder` or an `SVGBuilder`:
 
 
-#### zones
+#### subviews
 
-Use the `zones` function to render a list of items based on state.
+Use the `subviews` function to render a list of items based on state.
 
-`zones` takes a function that produces an `Array<T>` and a another render function
+`subviews` takes a function that produces an `Array<T>` and a another render function
 that takes a `State<T>` and produces an `HTMLView` (or `SVGView`). Optionally,
 the render function can take a second argument that is a `State<number>` that
 represents the index of the item in the list.
@@ -236,7 +236,7 @@ const items = container<Array<Item>>({ initialValue: [] })
 
 function view(root: HTMLBuilder) {
   root.ul(el => {
-    el.children.zones(get => get(items), itemView)
+    el.children.subviews(get => get(items), itemView)
   })
 }
 
@@ -252,31 +252,36 @@ function itemView(item: State<Item>, index: State<number>): HTMLView {
 ```
 
 
-#### zoneWhich
+#### subviewOf
 
-Use `zoneWhich` to select a particular view to render based on state.
+Use `subviewOf` to select a particular view to render based on state.
 
-`zoneWhich` takes a selector function that returns a key from an object
-of named views. Here's an example:
+`subviewOf` takes a function that configures a ViewSelector -- either `HTMLViewSelector`
+or `SVGViewSelector`. A ViewSelector exposes two functions: `when` and `default`. Call
+`when` with a stateful predicate (`Stateful<boolean>`) and an View. Chain calls
+to `when` to specify conditions for multiple views. The view associated with the first
+predicate to return `true` will be rendered. Use the `default` function to specify a
+View that will be rendered if all the predicates return `false`.
+
+Here's an example:
 
 ```
-type Route = "home" | "account" | "messages"
+type Route = "unknown" | "home" | "account" | "messages"
 
 const route = container<Route>({ initialValue: "home" })
 
 function view (root: HTMLBuilder) {
   root.div(el => {
-    el.children.zoneWhich(get => get(route), {
-      home: homeView,
-      account: accountView,
-      messages: messageView
+    el.children.subviewOf((selector) => {
+      selector
+        .when(get => get(route) === "home", homeView)
+        .when(get => get(route) === "account", accountView)
+        .when(get => get(route) === "messages", messagesView)
+        .default(errorView)
     })
   })
 }
 ```
-
-Each named view is simply an `HTMLView` or an `SVGView` depending on whether an
-`HTMLBuilder` or `SVGBuilder` is being used.
 
 
 ### Stateful Attributes
