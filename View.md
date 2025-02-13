@@ -55,7 +55,7 @@ view that will be re-rendered.
 
 ```
 import { HTMLBuilder } from "spheres/view";
-import { container, update } from "spheres/store";
+import { container, update, createStore } from "spheres/store";
 
 const clickCount = container({ initialValue: 0 })
 
@@ -72,7 +72,7 @@ function counter(root: HTMLBuilder) {
   })
 }
 
-renderToDOM(new Store(), document.getElementById("app")!, counter)
+renderToDOM(createStore(), document.getElementById("app")!, counter)
 ```
 
 See more examples [here](https://github.com/brian-watkins/spheres/tree/main/examples).

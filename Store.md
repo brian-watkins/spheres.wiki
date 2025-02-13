@@ -107,7 +107,7 @@ When we want to update the container, we write a message referencing
 the counter to the store.
 
 ```
-const store = new Store()
+const store = createStore()
 store.dispatch(write(counter, "increment"))
 store.dispatch(write(counter, "increment"))
 store.dispatch(write(counter, "increment"))
@@ -131,21 +131,24 @@ program ends. We can fix that by adding details about a storage system.
 We'll use local storage to persist the counter value:
 
 ```
-store.useContainerHooks(counter, {
-  onReady: ({ supply }) => {
-    supply(Number(localStorage.getItem("counter-value")))
-  },
-  onPublish: (value) => {
-    localStorage.setItem("counter-value", value.toString())
+store.initialize(counter, ({ supply }) => {
+  supply(Number(localStorage.getItem("counter-value") ?? 0))
+})
+
+store.useEffect({
+  run: (get) => {
+    const counterValue = get(counter)
+    localStorage.setItem("counter-value", counterValue.toString())
   }
 })
 ```
 
-The container hooks provide an opportunity to perform some storage effect
-at various parts of the container lifecycle. The `onReady` hook is called
-when a container is first registered with the store. The `onPublish` hook
-is called with the value represented by the container, whenever that value
-changes. By using these hooks, we can add persistence via a browser's
+The store's `initialize` method provide an opportunity to set the initial
+value of the container -- here we set it to the value that's found in
+local storage. We also register an effect with the store that persists
+the counter value in local storage upon each update.
+
+In this way, we can add persistence via the browser's
 localStorage without changing the logic of our application.
 
 
@@ -266,6 +269,7 @@ meta token.
 
 ```
 class Store {
+  initialize(container: Container<T, M>, initializer: Initializer)
   useHooks(hooks: StoreHooks)
   useContainerHooks<T, M, E>(container: Container<T, M>, hooks: ContainerHooks<T, M, E>)
   useCommand<M>(command: Command<M>, handler: CommandManager<M>)
@@ -275,6 +279,28 @@ class Store {
 ```
 
 These functions will be explained below:
+
+### Initialize
+
+```
+interface Initializer<T, M, E = unknown> {
+  get: GetState
+  supply(value: T): void
+  pending(message: M): void
+  error(reason: E, message: M): void
+}
+```
+
+Use the `initialize` store method to set the initial value of a
+container. If the initializer function returns a promise then the
+entire `initialize` call will return a promise and so can be awaited:
+
+```
+await store.initialize(myContainer, async (actions) => {
+  const someResult = await fetchSomething()
+  actions.supply(someResult)
+})
+```
 
 
 ### Hooks
@@ -297,46 +323,23 @@ is useful to attach `ContainerHooks` at runtime.
 #### ContainerHooks
 
 ```
-interface ReadyHookActions<T, M, E> {
-  get: GetState
-  supply(value: T): void
-  pending(value: M): void
-  error(value: M, reason: E): void
-  current: T
-}
-
 interface WriteHookActions<T, M, E> {
   get: GetState
   ok(value: M): void
   pending(value: M): void
-  error(value: M, reason: E): void
+  error(reason: E, value: M): void
   current: T
 }
 
-interface PublishHookActions {
-  get: GetState
-}
-
 interface ContainerHooks<T, M, E = unknown> {
-  onReady?(actions: ReadyHookActions<T, M, E>): void
   onWrite?(message: M, actions: WriteHookActions<T, M, E>): void
-  onPublish?(value: T, actions: PublishHookActions): void
 }
 ```
 
 Register `ContainerHooks` for a particular Container via the Store's
 `useContainerHooks` method.
-- The `onReady` hook is run the first time this `ContainerHooks` object
-is registered with a particular Container. Use the `onReady` hook to
-supply a value to the container or set the container's meta status on
-app startup.
 - The `onWrite` hook is run whenever a *message* is written to the container
-by dispatching a message to the Store. The `onWrite` hook is not called
-when the `onReady` hook supplies a value for the container.
-- The `onPublish` hook is run whenever a new *value* is published as a
-result of processing some message written to the container. The `onPublish`
-hook is not called when a value is supplied by the `onReady` hook, but
-otherwise it is.
+by dispatching a message to the Store.
 
 
 ### Commands
@@ -370,7 +373,7 @@ interface CommandActions {
   get<T, M>(state: State<T, M>): T
   supply<T, M, E>(state: SuppliedState<T, M, E>, value: T): void
   pending<T, M, E>(state: SuppliedState<T, M, E>, message: M): void
-  error<T, M, E>(state: SuppliedState<T, M, E>, message: M, reason: E): void
+  error<T, M, E>(state: SuppliedState<T, M, E>, reason: E, message: M): void
 }
 
 interface CommandManager<M> {
