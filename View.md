@@ -172,6 +172,7 @@ Builder functions (either `HTMLBuilder`, `SVGBuilder`, or the
 creating elements of a specific type (like `a`, `p`, `div`, etc). In addition,
 there are a few special functions to note.
 
+
 #### element
 
 Use the `element` function to create an element with an arbitrary tag name,
@@ -183,6 +184,7 @@ useful for working with custom elements.
     ...
   })
 ```
+
 
 #### textNode
 
@@ -213,6 +215,7 @@ function view(root: HTMLBuilder) {
 Here, the `p` element's text content -- and only the text content -- will
 update whenever the `content` state token comes to represent a new value.
 
+
 #### subview
 
 Use the `subview` function to compose small View functions into more
@@ -220,6 +223,34 @@ complicated structures.
 
 `subview` takes an `HTMLView` or an `SVGView` depending on whether you are using
 an `HTMLBuilder` or an `SVGBuilder`:
+
+
+#### svg
+
+Use the `svg` function to insert an SVG view into your HTMLView via the `subview`
+function. For example:
+
+```
+function view(root: HTMLBuilder) {
+  root.main(el => {
+    el.subview(svg(el => {
+      el.config.width("300").height("200")
+      el.children.circle(el => {
+        el.config
+          .cx("150").cy("100").r("80")
+          .fill("green")
+      })
+    }))
+  })
+}
+
+// HTML generated:
+// <main>
+//   <svg width="300" height="200">
+//     <circle cx="150" cy="100" r="80" fill="green"></circle>
+//   </svg>
+// </main>
+```
 
 
 #### subviews
@@ -319,6 +350,7 @@ for defining all the possible attributes that belong to that element. In
 addition, there are a few more functions available through the `config`
 property to note.
 
+
 #### attribute
 
 Create an arbitrary attribute by providing a name and string or `Stateful<string>`
@@ -336,6 +368,7 @@ function view (root: HTMLBuilder) {
 //
 // <div my-attr="my-value">
 ```
+
 
 #### dataAttribute
 
@@ -355,10 +388,12 @@ function view (root: HTMLBuilder) {
 // <div data-sports="bowling"></div>
 ```
 
+
 #### innerHTML
 
 Provide an HTML string or `Stateful<string>` to be set as the content of this
 element. Any children set on the element will be ignored.
+
 
 #### aria
 
@@ -377,12 +412,13 @@ function view (root: HTMLBuilder) {
 // <div aria-hidden="true"></div>
 ```
 
+
 #### on
 
 To add an event handler to an element, use the `on` function and provide
 the appropriate event type. The event handler function must return a `StoreMessage`
 that will be automatically dispatched to the Store associated with this view (as
-set when invoking `renderToDOM` or `renderToString`).
+set when invoking `renderToDOM`).
 
 ```
 const myContainer = container({ initialValue: "hello" })
@@ -394,6 +430,7 @@ function view (root: HTMLBuilder) {
   })
 }
 ```
+
 
 ### Rendering Views
 
@@ -413,9 +450,20 @@ interface RenderResult {
 function renderToDOM(store: Store, element: Element, view: HTMLDisplay): RenderResult
 ```
 
-To render a view to a string, call `renderToString`. Specify a `Store` to
-use and a view to render. The function will return an HTML string.
+
+### Generating HTML on the Server
+
+For applications that render views on the server as HTML that will be
+sent to the browser, use `createStringRenderer` to create an `HTMLStringRenderer`
+that can generate HTML text based on values in a Store.
 
 ```
-function renderToString(store: Store, view: HTMLDisplay): string
+type HtmlStringRenderer = (store: Store) => string
+
+function createStringRenderer(view: HTMLView): HtmlStringRenderer
 ```
+
+Create the HTMLStringRenderer once and reuse it on different requests
+with different store values. The HTMLStringRenderer provides an
+optimized mechanism for generating HTML based on values in a Store
+without having to render the entire view to HTML each time it is called.

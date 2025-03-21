@@ -118,7 +118,7 @@ do anything with this value? We can define an *effect* on the store that
 logs the current counter value:
 
 ```
-store.useEffect({
+useEffect(store, {
   run: (get) => console.log(`Count: ${get(counter)}`)
 })
 ```
@@ -131,11 +131,11 @@ program ends. We can fix that by adding details about a storage system.
 We'll use local storage to persist the counter value:
 
 ```
-store.initialize(counter, ({ supply }) => {
+initialize(store, counter, ({ supply }) => {
   supply(Number(localStorage.getItem("counter-value") ?? 0))
 })
 
-store.useEffect({
+useEffect(store, {
   run: (get) => {
     const counterValue = get(counter)
     localStorage.setItem("counter-value", counterValue.toString())
@@ -143,8 +143,8 @@ store.useEffect({
 })
 ```
 
-The store's `initialize` method provide an opportunity to set the initial
-value of the container -- here we set it to the value that's found in
+The `initialize` function provides an opportunity to set the initial
+value of the container in a store -- here we set it to the value that's found in
 local storage. We also register an effect with the store that persists
 the counter value in local storage upon each update.
 
@@ -167,12 +167,7 @@ token to get its value. It is used throughout the API.
 
 Use `derived`, `supplied`, and `container` to create state tokens. Each function
 takes an initializer with token-specific properties. All token initializers share
-two optional properties: `id` and `name`. 
-- Set the `id` property to make the relevant token generating function idempotent.
-That is to say, usually `container` will generate a new token each time it is
-called. But if you supply an `id` property, then every time you call this function
-with the same `id`, you will get a token that represents the very same value in
-the store.
+one optional property: `name`. 
 - Set the `name` property to identify the token for debug purposes. The value of
 `name` will be included in the result of `token.toString()`
 
@@ -182,17 +177,17 @@ Token specific initializers are explained below:
 
 ```
 interface DerivedStateInitializer<T> {
-  id?: string
   name?: string
-  query: (get: GetState, current: T | undefined) => T
+  query: (get: GetState) => T
 }
 
-function derived<T>(initializer: DerivedStateInitializer<T>): DerivedState<T>
-```
+function derived<T>(initializer: DerivedStateInitializer<T> | ((get: GetState) => T)): DerivedState<T>
+``` 
 
 The `query` attribute is required and defines a *reactive* calculation on
 other state tokens. This calculation will be run any time one of the referenced
-state tokens come to represent a new value.
+state tokens come to represent a new value. Either provide the query to the
+`derived` function directly or as part of a `DerivedStateInitializer`.
 
 #### Meta State
 
@@ -226,7 +221,6 @@ type Meta<M, E> =  OkMessage | PendingMessage<M> | ErrorMessage<M, E>
 
 ```
 interface SuppliedStateInitializer<T> {
-  id?: string
   name?: string
   initialValue: T
 }
@@ -248,7 +242,6 @@ export interface UpdateResult<T> {
 }
 
 interface ContainerInitializer<T, M> {
-  id?: string,
   name?: string
   initialValue: T,
   update?: (message: M, current: T) => UpdateResult<T>
@@ -269,155 +262,19 @@ meta token.
 
 ```
 class Store {
-  initialize(container: Container<T, M>, initializer: Initializer)
-  useHooks(hooks: StoreHooks)
-  useContainerHooks<T, M, E>(container: Container<T, M>, hooks: ContainerHooks<T, M, E>)
-  useCommand<M>(command: Command<M>, handler: CommandManager<M>)
-  useEffect(effect: ReactiveEffect): ReactiveEffectHandle
   dispatch(message: StoreMessage<any>)
 }
+
+function createStore(id?: string): Store
 ```
 
-These functions will be explained below:
-
-### Initialize
-
-```
-interface Initializer<T, M, E = unknown> {
-  get: GetState
-  supply(value: T): void
-  pending(message: M): void
-  error(reason: E, message: M): void
-}
-```
-
-Use the `initialize` store method to set the initial value of a
-container. If the initializer function returns a promise then the
-entire `initialize` call will return a promise and so can be awaited:
-
-```
-await store.initialize(myContainer, async (actions) => {
-  const someResult = await fetchSomething()
-  actions.supply(someResult)
-})
-```
-
-
-### Hooks
-
-Use hooks to interact with the lifecycle of a container.
-
-#### StoreHooks
-
-```
-interface StoreHooks {
-  onRegister(container: Container<any>): void
-}
-```
-
-Register `StoreHooks` via the `useHooks` store method in order to run
-some function whenever a container is registered with the store. This
-is useful to attach `ContainerHooks` at runtime.
-
-
-#### ContainerHooks
-
-```
-interface WriteHookActions<T, M, E> {
-  get: GetState
-  ok(value: M): void
-  pending(value: M): void
-  error(reason: E, value: M): void
-  current: T
-}
-
-interface ContainerHooks<T, M, E = unknown> {
-  onWrite?(message: M, actions: WriteHookActions<T, M, E>): void
-}
-```
-
-Register `ContainerHooks` for a particular Container via the Store's
-`useContainerHooks` method.
-- The `onWrite` hook is run whenever a *message* is written to the container
-by dispatching a message to the Store.
-
-
-### Commands
-
-Commands are used to represent messages sent from the application logic
-to the storage system.
-
-Generate a command using the `command` function:
-
-```
-interface CommandInitializer<M> {
-  trigger?: (get: GetState) => M
-}
-
-function command<M>(initializer: CommandInitializer<M> = {}): Command<M>
-```
-
-A `Command<M>` typically just serves as a way to capture type information
-about the message (the `M` type) that must be passed when invoking it
-with the `exec` StoreMessage.
-
-Use the optional `trigger` attribute to define a *reactive* query that will
-run to invoke the command with the resulting message every time one of the
-referenced state tokens comes to represent a new value.
-
-Call the `useCommand` function on the Store to register a `CommandManager`
-for a particular `Command`.
-
-```
-interface CommandActions {
-  get<T, M>(state: State<T, M>): T
-  supply<T, M, E>(state: SuppliedState<T, M, E>, value: T): void
-  pending<T, M, E>(state: SuppliedState<T, M, E>, message: M): void
-  error<T, M, E>(state: SuppliedState<T, M, E>, reason: E, message: M): void
-}
-
-interface CommandManager<M> {
-  exec(message: M, actions: CommandActions): void
-}
-```
-
-A `CommandManager` implements one method, `exec`, that is called whenever the
-associated command is invoked. A `CommandManager` can get the value of other
-state tokens, and set the value or meta status of SuppliedState.
-
-A `CommandManager` may dispatch arbitrary messages to the Store by capturing
-a reference to the Store and calling `dispatch` explicitly.
-
-
-### Effects
-
-```
-export interface ReactiveEffectHandle {
-  unsubscribe(): void
-}
-
-interface ReactiveEffect {
-  init?: (get: GetState) => void
-  run: (get: GetState) => void
-}
-```
-
-Use `ReactiveEffects` to perform side effects on state changes.
-
-Register a `ReactiveEffect` with the Store via the `useEffect` method, which returns
-a `ReactiveEffectHandle` that provides a method for unsubscribing the effect from
-future updates.
-
-A `ReactiveEffect` implements an optional `init` function and a required `run`
-function that defines a *reactive* query. The `init` function is run after `onSubscribe`
-when the Effect is registered with the store via `useEffect`. The `run` function will be
-executed anytime the state tokens referenced in the definition come to
-represent a new value.
-
-### Store Messages
+Use the `createStore` function to create a Store. Provide an optional id
+to identify this store in case there are multiple; this is useful only when
+serializing and deserializing data for multiple stores.
 
 Use the Store's `dispatch` method to send messages to the Store -- objects of type
 `StoreMessage`. There are several cases of `StoreMessage`:
+
 
 #### WriteMessage
 
@@ -427,6 +284,7 @@ write<T, M = T>(container: Container<T, M>, value: M): WriteMessage<T, M>
 
 Generate a `WriteMessage` with the `write` function. Use this to send a
 message to a Container.
+
 
 #### UpdateMessage
 
@@ -480,3 +338,178 @@ Generate a `UseMessage` with the `use` function. Use this to generate an
 arbitrary message based on querying the store (via the `GetState` function).
 The generated message will be dispatched to the store immediately after
 the `UseMessage` is processed.
+
+
+### Configuring the Store
+
+There are several functions that allow for initializing the store, adding hooks,
+defining commands and effects.
+
+
+### Initialization
+
+```
+interface Initializer<T, M, E = unknown> {
+  get: GetState
+  supply(value: T): void
+  pending(message: M): void
+  error(reason: E, message: M): void
+}
+
+function initialize<T, M, E, S>(store: Store, container: Container<T, M, E>, initializer: (actions: Initializer<T, M, E>) => S): S
+```
+
+Use the `initialize` store method to set the initial value of a
+container in a store. If the initializer function returns a promise then the
+entire `initialize` call will return a promise and so can be awaited:
+
+```
+await initialize(store, myContainer, async (actions) => {
+  const someResult = await fetchSomething()
+  actions.supply(someResult)
+})
+```
+
+
+### Hooks
+
+Use hooks to interact with the lifecycle of a container.
+
+#### StoreHooks
+
+```
+interface StoreHooks {
+  onRegister(container: Container<any>): void
+}
+
+function useHooks(store: Store, hooks: StoreHooks): void
+```
+
+Register `StoreHooks` via the `useHooks` function in order to run
+some function whenever a container is registered with the store. This
+is useful to attach `ContainerHooks` at runtime.
+
+
+#### ContainerHooks
+
+```
+interface WriteHookActions<T, M, E> {
+  get: GetState
+  ok(value: M): void
+  pending(value: M): void
+  error(reason: E, value: M): void
+  current: T
+}
+
+interface ContainerHooks<T, M, E = unknown> {
+  onWrite?(message: M, actions: WriteHookActions<T, M, E>): void
+}
+
+function useContainerHooks<T, M, E>(store: Store, container: Container<T, M>, hooks: ContainerHooks<T, M, E>): void
+```
+
+Register `ContainerHooks` for a particular Container in a Store via the
+`useContainerHooks` function.
+- The `onWrite` hook is run whenever a *message* is written to the container
+by dispatching a message to the Store.
+
+
+### Commands
+
+Commands are used to represent messages sent from the application logic
+to the storage system.
+
+Generate a command using the `command` function:
+
+```
+interface CommandInitializer<M> {
+  trigger?: (get: GetState) => M
+}
+
+function command<M>(initializer: CommandInitializer<M> = {}): Command<M>
+```
+
+A `Command<M>` typically just serves as a way to capture type information
+about the message (the `M` type) that must be passed when invoking it
+with the `exec` StoreMessage.
+
+Use the optional `trigger` attribute to define a *reactive* query that will
+run to invoke the command with the resulting message every time one of the
+referenced state tokens comes to represent a new value.
+
+Call the `useCommand` function to register a `CommandManager`
+for a particular `Command` in a Store.
+
+```
+interface CommandActions {
+  get<T, M>(state: State<T, M>): T
+  supply<T, M, E>(state: SuppliedState<T, M, E>, value: T): void
+  pending<T, M, E>(state: SuppliedState<T, M, E>, message: M): void
+  error<T, M, E>(state: SuppliedState<T, M, E>, reason: E, message: M): void
+}
+
+interface CommandManager<M> {
+  exec(message: M, actions: CommandActions): void
+}
+
+function useCommand<M>(store: Store, command: Command<M>, handler: CommandManager<M>): void
+```
+
+A `CommandManager` implements one method, `exec`, that is called whenever the
+associated command is invoked. A `CommandManager` can get the value of other
+state tokens, and set the value or meta status of SuppliedState.
+
+A `CommandManager` may dispatch arbitrary messages to the Store by capturing
+a reference to the Store and calling `dispatch` explicitly.
+
+
+### Effects
+
+```
+export interface ReactiveEffectHandle {
+  unsubscribe(): void
+}
+
+interface ReactiveEffect {
+  init?: (get: GetState) => void
+  run: (get: GetState) => void
+}
+
+function useEffect(store: Store, effect: ReactiveEffect): ReactiveEffectHandle
+```
+
+Use `ReactiveEffects` to perform side effects on state changes.
+
+Register a `ReactiveEffect` with a Store via the `useEffect` function, which returns
+a `ReactiveEffectHandle` that provides a method for unsubscribing the effect from
+future updates.
+
+A `ReactiveEffect` implements an optional `init` function and a required `run`
+function that defines a *reactive* query. The `init` function is run immediately
+when the Effect is registered with the store via `useEffect`. The `run` function will be
+executed any time the state tokens referenced in the definition come to
+represent a new value.
+
+
+### Token Value Serialization
+
+```
+function serialize(store: Store, map: Map<string, State<any>>): string
+function deserialize(store: Store, map: Map<string, State<any>>): void
+```
+
+For applications that render views on the server, the data used in rendering
+those views must be synced with the client on page load if those same views
+are to be activated on the client.
+
+Use the `serialize` function to create a string of Javascript code that
+represents the values associated with the tokens referenced in the provided
+map. In a typical setup, you should include this string in a `script` tag
+in the server-rendered HTML, so that it can be processed by the browser
+when the HTML is loaded. Once this javascript is processed by the browser,
+call the `deserialize` function with the same token map to populate the
+Store with the serialized values for those tokens.
+
+Note that the value of the string key in the map for a token doesn't matter --
+it only needs to be the same on the client and the server to match the
+serialized value with the correct token.
