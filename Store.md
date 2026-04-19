@@ -261,16 +261,33 @@ meta token.
 ### Store
 
 ```
-class Store {
-  dispatch(message: StoreMessage<any>)
+export interface StoreInitializerActions {
+  get: GetState
+  supply<T>(container: PublishableState<T>, value: T): void
+  pending<T, M>(container: WithMetaState<T, M>, ...value: NoInfer<M> extends never ? [] : [NoInfer<M>]): void
+  error<T, M, E>(container: WithMetaState<T, M, E>, reason: E, ...message: NoInfer<M> extends never ? [] : [NoInfer<M>]): void
 }
 
-function createStore(id?: string): Store
+export interface StoreOptions {
+  id?: string
+  init?: (actions: StoreInitializerActions, store: Store) => Promise<void>
+}
+
+class Store {
+  dispatch(message: StoreMessage<any>)
+  initialized: Promise<void>
+}
+
+function createStore(options: StoreOptions = {}): Store
 ```
 
 Use the `createStore` function to create a Store. Provide an optional id
 to identify this store in case there are multiple; this is useful only when
 serializing and deserializing data for multiple stores.
+
+Provide an `init` function to set the initial value of containers or supplied
+state in the store. Use the `Store.initialized` promise to await for
+initialization to complete.
 
 Use the Store's `dispatch` method to send messages to the Store -- objects of type
 `StoreMessage`. There are several cases of `StoreMessage`:
@@ -325,7 +342,10 @@ batch(messages: Array<StoreMessage<any>>): BatchMessage
 
 Generate a `BatchMessage` with the `batch` function. Use this to dispatch
 many messages to the Store at once. The messages will be processed by the
-Store in the sequence specified.
+Store in the sequence specified and applied together in one update. In
+other words, any effects will only be triggered once when a batch is
+processed, even if they depend on multiple values changed as part of the
+batch.
 
 
 #### UseMessage
@@ -342,34 +362,8 @@ the `UseMessage` is processed.
 
 ### Configuring the Store
 
-There are several functions that allow for initializing the store, adding hooks,
-defining commands and effects.
-
-
-### Initialization
-
-```
-interface Initializer<T, M, E = unknown> {
-  get: GetState
-  supply(value: T): void
-  pending(message: M): void
-  error(reason: E, message: M): void
-}
-
-function initialize<T, M, E, S>(store: Store, container: Container<T, M, E>, initializer: (actions: Initializer<T, M, E>) => S): S
-```
-
-Use the `initialize` store method to set the initial value of a
-container in a store. If the initializer function returns a promise then the
-entire `initialize` call will return a promise and so can be awaited:
-
-```
-await initialize(store, myContainer, async (actions) => {
-  const someResult = await fetchSomething()
-  actions.supply(someResult)
-})
-```
-
+There are several functions that allow for configuring the store by defining hooks,
+commands, and effects.
 
 ### Hooks
 
@@ -378,8 +372,15 @@ Use hooks to interact with the lifecycle of a container.
 #### StoreHooks
 
 ```
-interface StoreHooks {
-  onRegister(container: Container<any>): void
+export interface RegisterHookActions {
+  get: GetState,
+  supply(value: any): void
+  pending(value?: any): void
+  error(reason: any, value: any): void
+}
+
+export interface StoreHooks {
+  onRegister(container: Container<any>, actions: RegisterHookActions): void
 }
 
 function useHooks(store: Store, hooks: StoreHooks): void
@@ -489,27 +490,3 @@ function that defines a *reactive* query. The `init` function is run immediately
 when the Effect is registered with the store via `useEffect`. The `run` function will be
 executed any time the state tokens referenced in the definition come to
 represent a new value.
-
-
-### Token Value Serialization
-
-```
-function serialize(store: Store, map: Map<string, State<any>>): string
-function deserialize(store: Store, map: Map<string, State<any>>): void
-```
-
-For applications that render views on the server, the data used in rendering
-those views must be synced with the client on page load if those same views
-are to be activated on the client.
-
-Use the `serialize` function to create a string of Javascript code that
-represents the values associated with the tokens referenced in the provided
-map. In a typical setup, you should include this string in a `script` tag
-in the server-rendered HTML, so that it can be processed by the browser
-when the HTML is loaded. Once this javascript is processed by the browser,
-call the `deserialize` function with the same token map to populate the
-Store with the serialized values for those tokens.
-
-Note that the value of the string key in the map for a token doesn't matter --
-it only needs to be the same on the client and the server to match the
-serialized value with the correct token.

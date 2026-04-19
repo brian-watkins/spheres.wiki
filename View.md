@@ -121,19 +121,19 @@ function listView(root: HTMLBuilder) {
 ```
 
 Notice the use of the `subviews` function. Here we provide a reactive query
-that returns an Array of Item objects. A state token representing each
-item will be passed to the `itemView` function for rendering.
+that returns an Array of Item objects. A function will be passed to the
+`itemView` function that provides access to the Item object for rendering.
 
 Now, let's define the `itemView` function
 
 ```
-function itemView(item: State<Item>): HTMLView {
+function itemView(useItem: UseData<Item>): HTMLView {
   return (root: HTMLBuilder) => {
     root.li(el => {
       el.config
         .class("bg-red-500")
       el.children
-        .textNode(get => get(item).name)
+        .textNode(useItem(item => item.name))
     })
   }
 }
@@ -141,8 +141,8 @@ function itemView(item: State<Item>): HTMLView {
 
 This function *returns* an `HTMLView`, which is just a function that operates
 on an `HTMLBuilder`. Notice that this function simply renders an `li` element
-with text that is based on the `Item`. The item token is just like any other
-state token and can be used in reactive queries, as we see here.
+with text that is based on the `Item`. The `useItem` function provides
+access to the `Item` within a reactive query.
 
 Each time the `myItems` state token comes to reference a new value, the
 view will be updated accordingly. `spheres/view` tracks items in the list
@@ -258,9 +258,9 @@ function view(root: HTMLBuilder) {
 Use the `subviews` function to render a list of items based on state.
 
 `subviews` takes a function that produces an `Array<T>` and a another render function
-that takes a `State<T>` and produces an `HTMLView` (or `SVGView`). Optionally,
-the render function can take a second argument that is a `State<number>` that
-represents the index of the item in the list.
+that takes a `UseData<T>` and produces an `HTMLView` (or `SVGView`). The `UseData<T>`
+function provides access to the data, `T`, a `GetState` function, and a state token
+that represents the index of the item in the list.
 
 ```
 const items = container<Array<Item>>({ initialValue: [] })
@@ -271,12 +271,12 @@ function view(root: HTMLBuilder) {
   })
 }
 
-function itemView(item: State<Item>, index: State<number>): HTMLView {
+function itemView(useItem: UseData<Item>): HTMLView {
   return (root: HTMLBuilder) => {
     root.li(el => {
-      el.children.textNode(get => {
-        return `${get(item)} is at index ${get(index)}`
-      })
+      el.children.textNode(useItem((item, get, index) => {
+        return `${item} is at index ${get(index)}`
+      }))
     })
   }
 }
@@ -451,19 +451,58 @@ function renderToDOM(store: Store, element: Element, view: HTMLDisplay): RenderR
 ```
 
 
-### Generating HTML on the Server
+### Server-side Rendering
 
 For applications that render views on the server as HTML that will be
 sent to the browser, use `createStringRenderer` to create an `HTMLStringRenderer`
 that can generate HTML text based on values in a Store.
 
 ```
+export type SerializableState = Container<any> | SuppliedState<any>
+
+export type StateManifest = Record<string, SerializableState>
+
+export interface RendererOptions {
+  stateManifest?: StateManifest
+  activationScripts?: Array<string>
+}
+
 type HtmlStringRenderer = (store: Store) => string
 
-function createStringRenderer(view: HTMLView): HtmlStringRenderer
+function createStringRenderer(view: HTMLView, options?: RendererOptions): HtmlStringRenderer
 ```
 
 Create the HTMLStringRenderer once and reuse it on different requests
 with different store values. The HTMLStringRenderer provides an
 optimized mechanism for generating HTML based on values in a Store
 without having to render the entire view to HTML each time it is called.
+
+If the server supplies values to the Store used when generating the HTML
+string, then these values will need to be synced with the client in order
+for the spheres application to run correctly. Provide a `StateManifest` in
+the `RendererOptions` to specify which state tokens should be serialized
+and provided to the client.
+
+On the client, use `activateZone` to activate the spheres application with the
+serialized state from the server.
+
+```
+export interface ActivationOptions {
+  storeId?: string
+  stateManifest?: StateManifest
+  view: (activate: (element: Element, view: HTMLView) => void) => void
+}
+
+export interface ActivatedZone {
+  store: Store
+}
+
+function activateZone(options: ActivationOptions): ActivatedZone
+```
+
+Provide the same `StateManifest` on the client when calling `activateZone` as
+you used on the server. Note that it's only necessary to activate views
+that should respond to user activity in the client application. So, it's possible
+to use spheres to generate HTML for a full page on the server, but only
+activate on the client the parts of that page that should respond to
+user activity.
