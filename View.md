@@ -458,11 +458,11 @@ sent to the browser, use `createStringRenderer` to create an `HTMLStringRenderer
 that can generate HTML text based on values in a Store.
 
 ```
-export type SerializableState = Container<any> | SuppliedState<any>
+type SerializableState = Container<any> | SuppliedState<any>
 
-export type StateManifest = Record<string, SerializableState>
+type StateManifest = Record<string, SerializableState>
 
-export interface RendererOptions {
+interface RendererOptions {
   stateManifest?: StateManifest
   activationScripts?: Array<string>
 }
@@ -481,19 +481,20 @@ If the server supplies values to the Store used when generating the HTML
 string, then these values will need to be synced with the client in order
 for the spheres application to run correctly. Provide a `StateManifest` in
 the `RendererOptions` to specify which state tokens should be serialized
-and provided to the client.
+and provided to the client. And specify the path to any scripts that should
+be loaded and invoked on the client to activate the view.
 
-On the client, use `activateZone` to activate the spheres application with the
-serialized state from the server.
+On the client, use `activateZone` in your activation script to activate
+the spheres application with the serialized state from the server.
 
 ```
-export interface ActivationOptions {
+interface ActivationOptions {
   storeId?: string
   stateManifest?: StateManifest
   view: (activate: (element: Element, view: HTMLView) => void) => void
 }
 
-export interface ActivatedZone {
+interface ActivatedZone {
   store: Store
 }
 
@@ -506,3 +507,96 @@ that should respond to user activity in the client application. So, it's possibl
 to use spheres to generate HTML for a full page on the server, but only
 activate on the client the parts of that page that should respond to
 user activity.
+
+### Server-side Streaming
+
+If the server needs to load data to generate HTML, it's possible to begin
+streaming any generated HTML to the client and then later stream the data
+when it has been fetched, allowing the client to update the view as that
+data is provided.
+
+To accomplish this, use the `createStreamRenderer` function to generate a
+`HTMLStreamRenderer`
+
+```
+interface ZoneOptions {
+  stateManifest?: StateManifest
+  activationScripts?: Array<string>
+  store: State<Store>
+  mountPoint: string
+}
+
+function zone(view: HTMLView, options: ZoneOptions): Zone
+
+interface StreamOptions {
+  stateManifest?: StateManifest
+  activationScripts?: Array<string>
+  zones?: Array<Zone>
+}
+
+type HTMLStreamRenderer = (store: Store) => ReadableStream
+
+function createStreamRenderer(view: HTMLView, options?: StreamOptions): HTMLStreamRenderer
+```
+
+Use the `ReadableStream` provided by passing the store to the `HTMLStreamRenderer`
+function to stream content to the client. As data is written to the store,
+it will be serialized and written to the `ReadableStream`. Once the store
+is completely initialized, the stream will be closed.
+
+On the client, use the `activateZone` function in your activation script to
+activate any views. The `initialized` promise from the store returned by
+`activateZone` will resolve when streaming is complete.
+
+Advanced use case: If your application uses multiple stores, you can specify
+`zones` for each store. Each zone's store should be accessible in the root 
+store passed to `createStreamRenderer` via the token provided in the `zone`
+function.
+
+### Vite Plugin
+
+For a production build of a server-side rendered or server-side streamed
+spheres application, you'll probably want to use [vite](https://vite.dev)
+with the provided spheres plugin. For example, in your vite config:
+
+```
+import { defineConfig } from "vite"
+import { spheres } from "spheres/server"
+
+export default defineConfig({
+  build: {
+    target: "esnext",
+  },
+  plugins: [
+    spheres({
+      client: {
+        entries: {
+          client: "./src/index.ts",
+          styles: "./src/styles.css",
+        }
+      },
+      server: {
+        entries: {
+          server: "./deploy/cloudRun-bun/run.ts",
+        }
+      }
+    })
+  ]
+})
+```
+
+With the `spheres` plugin, vite will build the server bundle and the client bundle
+based on the entry points provided. The `client` and `server` objects also
+optionally accept a `build` attribute that allows you to specify any vite
+`BuildEnvironmentOptions`. 
+
+The client entry points should
+correspond to the `activationScripts` referenced when creating the
+string renderer or stream renderer on the server. These script references
+will be transformed to load the appropriate vite optimized files in
+the client. Additionally, if you are rendering a full html page on the
+server via spheres, paths referenced in `link` elements (like ./src/styles.css) or
+`script` elements will be replaced with the vite optimized references. 
+
+The `spheres` plugin will also inject the vite dev server client when
+running locally via `vite dev`.
