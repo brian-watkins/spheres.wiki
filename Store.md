@@ -45,9 +45,9 @@ supplied as part of the Supplied State definition.
 Supplied State or Container, with respect to the storage system that governs it.
 Meta State has three possible values: `ok`, `pending`, `error`. So, if the
 message written to a container is currently in the process of being
-persisted by the storage system, the container's meta state will be `pending`.
+persisted by the storage system, the container's meta state should be `pending`.
 If the storage system fails to persist the message, then the meta state
-will be `error`; if it succeeds, the meta state will be `ok`. Meta State can
+should be `error`; if it succeeds, the meta state will be `ok`. Meta State can
 be referenced in reactive calculations just like any other State Token.
 
 
@@ -230,7 +230,8 @@ function supplied<T, M = any, E = any>(initializer: SuppliedStateInitializer<T>)
 
 Set the `M` and `E` types in order to properly type the supplied state's Meta state.
 
-`SuppliedState` has one attribute: `meta` that provides access to the state's meta token.
+To access the Meta state token associated with a `SuppliedState` use the `meta` function
+like so `meta(suppliedStateToken)`.
 
 
 #### Container
@@ -254,8 +255,8 @@ Define an `update` function if this container should accept messages of type
 `M` that it will convert to values of type `T` and return along with an
 optional `StoreMessage`. An `update` function is optional.
 
-`Container` has one attribute: `meta` that provides access to the state's
-meta token.
+To access the Meta state token associated with a `Container` use the `meta` function
+like so `meta(containerToken)`.
 
 
 ### Store
@@ -264,8 +265,6 @@ meta token.
 export interface StoreInitializerActions {
   get: GetState
   supply<T>(container: PublishableState<T>, value: T): void
-  pending<T, M>(container: WithMetaState<T, M>, ...value: NoInfer<M> extends never ? [] : [NoInfer<M>]): void
-  error<T, M, E>(container: WithMetaState<T, M, E>, reason: E, ...message: NoInfer<M> extends never ? [] : [NoInfer<M>]): void
 }
 
 export interface StoreOptions {
@@ -445,8 +444,7 @@ for a particular `Command` in a Store.
 interface CommandActions {
   get<T, M>(state: State<T, M>): T
   supply<T, M, E>(state: SuppliedState<T, M, E>, value: T): void
-  pending<T, M, E>(state: SuppliedState<T, M, E>, message: M): void
-  error<T, M, E>(state: SuppliedState<T, M, E>, reason: E, message: M): void
+  dispatch(message: StoreMessage): void
 }
 
 interface CommandManager<M> {
@@ -458,10 +456,8 @@ function useCommand<M>(store: Store, command: Command<M>, handler: CommandManage
 
 A `CommandManager` implements one method, `exec`, that is called whenever the
 associated command is invoked. A `CommandManager` can get the value of other
-state tokens, and set the value or meta status of SuppliedState.
-
-A `CommandManager` may dispatch arbitrary messages to the Store by capturing
-a reference to the Store and calling `dispatch` explicitly.
+state tokens, supply values to SuppliedState or Meta state, and dispatch messages
+to the Store.
 
 
 ### Effects

@@ -103,7 +103,8 @@ two properties `config` and `children` which allow for setting the attributes
 of the element and its child elements. Chain attributes to add more. To build
 child elements, chain calls to the appropriate element function and follow
 the same procedure for each, passing in to the element function a configuration
-function.
+function. Note that a view function can return a fragment by adding multiple
+elements to the root builder.
 
 Let's consider an example to show how view functions work. Suppose we'd like
 to build a view that displays a list of items, which are stored in a container.
@@ -127,13 +128,13 @@ that returns an Array of Item objects. A function will be passed to the
 Now, let's define the `itemView` function
 
 ```
-function itemView(useItem: UseData<Item>): HTMLView {
+function itemView(useItem: UseItem<Item>): HTMLView {
   return (root: HTMLBuilder) => {
     root.li(el => {
       el.config
         .class("bg-red-500")
       el.children
-        .textNode(useItem(item => item.name))
+        .textNode(useItem(item => item.data.name))
     })
   }
 }
@@ -141,8 +142,8 @@ function itemView(useItem: UseData<Item>): HTMLView {
 
 This function *returns* an `HTMLView`, which is just a function that operates
 on an `HTMLBuilder`. Notice that this function simply renders an `li` element
-with text that is based on the `Item`. The `useItem` function provides
-access to the `Item` within a reactive query.
+with text that is based on the `Item`. The `UseItem` function can be used within
+a reactive query to provide access to the `Item` and the list index.
 
 Each time the `myItems` state token comes to reference a new value, the
 view will be updated accordingly. `spheres/view` tracks items in the list
@@ -258,9 +259,9 @@ function view(root: HTMLBuilder) {
 Use the `subviews` function to render a list of items based on state.
 
 `subviews` takes a function that produces an `Array<T>` and a another render function
-that takes a `UseData<T>` and produces an `HTMLView` (or `SVGView`). The `UseData<T>`
-function provides access to the data, `T`, a `GetState` function, and a state token
-that represents the index of the item in the list.
+that takes a `UseItem<T>` and produces an `HTMLView` (or `SVGView`). The `UseItem<T>`
+function provides access to the data, `T`, a `GetState` function, and the index of
+the item in the list.
 
 ```
 const items = container<Array<Item>>({ initialValue: [] })
@@ -271,11 +272,11 @@ function view(root: HTMLBuilder) {
   })
 }
 
-function itemView(useItem: UseData<Item>): HTMLView {
+function itemView(useItem: UseItem<Item>): HTMLView {
   return (root: HTMLBuilder) => {
     root.li(el => {
-      el.children.textNode(useItem((item, get, index) => {
-        return `${item} is at index ${get(index)}`
+      el.children.textNode(useItem((item, get) => {
+        return `${item.data} is at index ${item.index}`
       }))
     })
   }
@@ -283,16 +284,29 @@ function itemView(useItem: UseData<Item>): HTMLView {
 ```
 
 
-#### subviewOf
+#### subviewMatching
 
-Use `subviewOf` to select a particular view to render based on state.
+Use `subviewMatching` to select a particular view to render based on state.
 
-`subviewOf` takes a function that configures a ViewSelector -- either `HTMLViewSelector`
-or `SVGViewSelector`. A ViewSelector exposes two functions: `when` and `default`. Call
-`when` with a stateful predicate (`Stateful<boolean>`) and an View. Chain calls
-to `when` to specify conditions for multiple views. The view associated with the first
-predicate to return `true` will be rendered. Use the `default` function to specify a
-View that will be rendered if all the predicates return `false`.
+`subviewMatching` takes a function that configures a ViewSelector. A
+ViewSelector exposes two strategies for conditional rendering:
+- `withUnion` -- for switching views based on a discriminated union.
+- `withConditions` -- for switching views based on boolean checks.
+
+Each strategy exposes `when` and `default` functions.
+
+In the case of `withUnion`, the `when` function takes a type predicate
+that matches some discriminated union case and a view function. The
+associated view function takes a `UseCase<T>` function that provides
+access to the case (properly typed) in reactive functions. If no type
+predicates match then the `default` view will be rendered or nothing
+at all if no default is set.
+
+In the case of `withConditions`, the `when` function takes a stateful
+predicate (`Stateful<boolean>`) and a view funcyion. The first condition
+that returns true will have its associated view function rendered. If no
+conditions are true then the `default` view will be rendered or nothing
+at all if no default is set.
 
 Here's an example:
 
@@ -303,8 +317,8 @@ const route = container<Route>({ initialValue: "home" })
 
 function view (root: HTMLBuilder) {
   root.div(el => {
-    el.children.subviewOf((selector) => {
-      selector
+    el.children.subviewMatching((selector) => {
+      selector.withConditions()
         .when(get => get(route) === "home", homeView)
         .when(get => get(route) === "account", accountView)
         .when(get => get(route) === "messages", messagesView)
@@ -431,6 +445,58 @@ function view (root: HTMLBuilder) {
 }
 ```
 
+
+### elementIdentifier 
+
+When you need to work with the actual dom element associated with a
+particular element in a view -- for changing focus, calling methods like
+`showPopover`, measuring geometry, or integration with a library like
+floating-ui -- use an `ElementIdentifier<T>` to identify the element you want
+to work with.
+
+```
+const elementId = elementIdentifier<HTMLInputElement>()
+
+function view (root: HTMLBuilder) {
+  root.input({ config } => {
+    config.elementIdentifier(elementId)
+  })
+}
+```
+
+The DOM is one example of a *storage system* and so interactions with it
+should be done via commands. In order to operate on the DOM element
+referenced by an `ElementIdentifier`, create a CommandManager using the
+`withDomActions` function. This adds a `getElement` function to the command
+actions so that the command manager can resolve an `ElementIdentifier`. For
+example:
+
+```
+const focusField = command<{ field: ElementIdentifier<HTMLInputElement> }>()
+
+useCommand(store, focusField, withDomActions({
+  exec(message, actions: DomCommandActions) {
+    actions.getElement(message.field).focus()
+  }
+}))
+
+const nameField = elementIdentifier<HTMLInputElement>()
+
+function form(root: HTMLBuilder) {
+  root.form(el => {
+    el.children
+      .input(el => {
+        el.config
+          .elementIdentifier(nameField)
+          .type("text")
+      })
+      .button(el => {
+        el.config.on("click", () => exec(focusField, { field: nameField }))
+        el.children.textNode("Focus the name field")
+      })
+  })
+}
+```
 
 ### Rendering Views
 
