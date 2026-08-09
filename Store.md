@@ -49,6 +49,8 @@ persisted by the storage system, the container's meta state should be `pending`.
 If the storage system fails to persist the message, then the meta state
 should be `error`; if it succeeds, the meta state will be `ok`. Meta State can
 be referenced in reactive calculations just like any other State Token.
+Get the meta state token for a container or Supplied State via the `meta`
+function.
 
 
 ### Storage System

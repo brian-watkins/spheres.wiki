@@ -557,14 +557,15 @@ the spheres application with the serialized state from the server.
 interface ActivationOptions {
   storeId?: string
   stateManifest?: StateManifest
-  view: (activate: (element: Element, view: HTMLView) => void) => void
+  configureStore?: (store: Store) => void
+  setupView: (activate: (element: Element, view: HTMLView) => void) => void
 }
 
 interface ActivatedZone {
   store: Store
 }
 
-function activateZone(options: ActivationOptions): ActivatedZone
+function activateZone(options: ActivationOptions): Promise<ActivatedZone>
 ```
 
 Provide the same `StateManifest` on the client when calling `activateZone` as
@@ -611,8 +612,8 @@ it will be serialized and written to the `ReadableStream`. Once the store
 is completely initialized, the stream will be closed.
 
 On the client, use the `activateZone` function in your activation script to
-activate any views. The `initialized` promise from the store returned by
-`activateZone` will resolve when streaming is complete.
+activate any views. The promise returned by `activateZone` will resolve when
+streaming is complete.
 
 Advanced use case: If your application uses multiple stores, you can specify
 `zones` for each store. Each zone's store should be accessible in the root 
