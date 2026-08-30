@@ -169,9 +169,13 @@ token to get its value. It is used throughout the API.
 
 Use `derived`, `supplied`, and `container` to create state tokens. Each function
 takes an initializer with token-specific properties. All token initializers share
-one optional property: `name`. 
+two optional properties: `name` and `reconciler`.
 - Set the `name` property to identify the token for debug purposes. The value of
 `name` will be included in the result of `token.toString()`
+- Set the `reconciler` property to decide how much of the token's current value
+should be kept when it takes on a new one. This is how you keep a token holding
+an array or an object from publishing when its new value is equivalent to the
+old one. See [Reconcilers](Reconcilers).
 
 Token specific initializers are explained below:
 
@@ -181,6 +185,7 @@ Token specific initializers are explained below:
 interface DerivedStateInitializer<T> {
   name?: string
   query: (get: GetState) => T
+  reconciler?: Reconciler<T>
 }
 
 function derived<T>(initializer: DerivedStateInitializer<T> | ((get: GetState) => T)): DerivedState<T>
@@ -225,6 +230,7 @@ type Meta<M, E> =  OkMessage | PendingMessage<M> | ErrorMessage<M, E>
 interface SuppliedStateInitializer<T> {
   name?: string
   initialValue: T
+  reconciler?: Reconciler<T>
 }
 
 function supplied<T, M = any, E = any>(initializer: SuppliedStateInitializer<T>): SuppliedState<T, M, E>
@@ -246,8 +252,9 @@ export interface UpdateResult<T> {
 
 interface ContainerInitializer<T, M> {
   name?: string
-  initialValue: T,
+  initialValue: T | Stateful<T>,
   update?: (message: M, current: T) => UpdateResult<T>
+  reconciler?: Reconciler<T>
 }
 
 function container<T, M = T, E = any>(initializer: ContainerInitializer<T, M>): Container<T, M, E>

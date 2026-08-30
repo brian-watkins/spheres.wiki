@@ -8,6 +8,9 @@ Spheres is divided into two main modules.
 - `spheres/store` provides state management. [Docs](Store)
 - `spheres/view` provides a framework for building browser-based views. [Docs](View)
 
+In addition, `spheres/store/reconciler` provides functions for controlling how a
+state token updates as its value changes. [Docs](Reconcilers)
+
 
 ## Getting Started
 

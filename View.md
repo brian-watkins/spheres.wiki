@@ -283,6 +283,10 @@ function itemView(useItem: UseItem<Item>): HTMLView {
 }
 ```
 
+`subviews` matches items to the views it already rendered by identity, so a
+query that rebuilds its items on every update will rebuild every view. Attach a
+[reconciler](Reconcilers) to the state token to carry unchanged items forward.
+
 
 #### subviewMatching
 
