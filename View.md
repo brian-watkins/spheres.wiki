@@ -3,7 +3,6 @@
 Create a browser-based user interface as a function of application state,
 with fine-grained reactive updates.
 
-
 ## Introduction
 
 `spheres/view` provides a Typescript API for building views composed of HTML
@@ -21,7 +20,7 @@ functions. Furthermore, all state is handled in terms of `spheres/store`
 State Tokens. There are no components; there are no props; there are no
 hooks. There are only view-generating functions that reference State Tokens.
 
-View functions can reference State Tokens in two says. 
+View functions can reference State Tokens in two says.
 
 First, the value of a particular HTML attribute or text node can depend
 on state. In this case, a function can be provided that generates this
@@ -39,9 +38,8 @@ referenced state tokens come to represent a new value.
 
 In these ways, the areas of the View that depend on state can be specified
 precisely and updates will be performed in those areas only. This is what
-we mean by saying that `spheres/view` supports *fine-grained* reactive
+we mean by saying that `spheres/view` supports _fine-grained_ reactive
 updates.
-
 
 ## An Example
 
@@ -51,7 +49,6 @@ view shows text with the current counter value. A button is defined with
 an event handler that produces a message to update the counter. As the
 button is clicked, the text with the counter value is the only part of the
 view that will be re-rendered.
-
 
 ```
 import { HTMLBuilder } from "spheres/view";
@@ -84,12 +81,12 @@ of HTML or SVG elements.
 
 ### Building Views
 
-In `spheres/view`, views are *functions*, which are used to generate
+In `spheres/view`, views are _functions_, which are used to generate
 HTML as necessary when a view is rendered -- either to the DOM in a
 web browser or to a string when rendered on the server.
 
 In general, views are created by calling functions on an `HTMLBuilder` or
-`SVGBuilder` to build up a view. 
+`SVGBuilder` to build up a view.
 
 ```
 type HTMLView = (root: HTMLBuilder) => void
@@ -140,7 +137,7 @@ function itemView(useItem: UseItem<Item>): HTMLView {
 }
 ```
 
-This function *returns* an `HTMLView`, which is just a function that operates
+This function _returns_ an `HTMLView`, which is just a function that operates
 on an `HTMLBuilder`. Notice that this function simply renders an `li` element
 with text that is based on the `Item`. The `UseItem` function can be used within
 a reactive query to provide access to the `Item` and the list index.
@@ -165,14 +162,12 @@ be processed by this particular `Store`. It's possible to have multiple
 `Stores` associated with different views within the same application, if it
 makes sense to do so.
 
-
 ### Special Element Functions
 
 Builder functions (either `HTMLBuilder`, `SVGBuilder`, or the
 `children` property of some ConfigurableElement), expose functions for
 creating elements of a specific type (like `a`, `p`, `div`, etc). In addition,
 there are a few special functions to note.
-
 
 #### element
 
@@ -185,7 +180,6 @@ useful for working with custom elements.
     ...
   })
 ```
-
 
 #### textNode
 
@@ -216,7 +210,6 @@ function view(root: HTMLBuilder) {
 Here, the `p` element's text content -- and only the text content -- will
 update whenever the `content` state token comes to represent a new value.
 
-
 #### subview
 
 Use the `subview` function to compose small View functions into more
@@ -224,7 +217,6 @@ complicated structures.
 
 `subview` takes an `HTMLView` or an `SVGView` depending on whether you are using
 an `HTMLBuilder` or an `SVGBuilder`:
-
 
 #### svg
 
@@ -252,7 +244,6 @@ function view(root: HTMLBuilder) {
 //   </svg>
 // </main>
 ```
-
 
 #### subviews
 
@@ -287,13 +278,13 @@ function itemView(useItem: UseItem<Item>): HTMLView {
 query that rebuilds its items on every update will rebuild every view. Attach a
 [reconciler](Reconcilers) to the state token to carry unchanged items forward.
 
-
 #### subviewMatching
 
 Use `subviewMatching` to select a particular view to render based on state.
 
 `subviewMatching` takes a function that configures a ViewSelector. A
 ViewSelector exposes two strategies for conditional rendering:
+
 - `withUnion` -- for switching views based on a discriminated union.
 - `withConditions` -- for switching views based on boolean checks.
 
@@ -332,7 +323,6 @@ function view (root: HTMLBuilder) {
 }
 ```
 
-
 ### Stateful Attributes
 
 All attribute functions may take either a value `T` (usually a string)
@@ -360,14 +350,12 @@ Once this View is rendered, the class attribute -- and only the class
 attribute -- will be updated whenever the `isError` state token comes to
 represent a new value.
 
-
 ### Special Attribute Functions
 
 When configuring an element, the `config` property contains functions
 for defining all the possible attributes that belong to that element. In
 addition, there are a few more functions available through the `config`
 property to note.
-
 
 #### attribute
 
@@ -387,7 +375,6 @@ function view (root: HTMLBuilder) {
 // <div my-attr="my-value">
 ```
 
-
 #### dataAttribute
 
 Provide a data attribute with the `dataAttribute` function. The value may be
@@ -406,12 +393,10 @@ function view (root: HTMLBuilder) {
 // <div data-sports="bowling"></div>
 ```
 
-
 #### innerHTML
 
 Provide an HTML string or `Stateful<string>` to be set as the content of this
 element. Any children set on the element will be ignored.
-
 
 #### aria
 
@@ -429,7 +414,6 @@ function view (root: HTMLBuilder) {
 //
 // <div aria-hidden="true"></div>
 ```
-
 
 #### on
 
@@ -449,8 +433,7 @@ function view (root: HTMLBuilder) {
 }
 ```
 
-
-### elementIdentifier 
+### elementIdentifier
 
 When you need to work with the actual dom element associated with a
 particular element in a view -- for changing focus, calling methods like
@@ -468,7 +451,7 @@ function view (root: HTMLBuilder) {
 }
 ```
 
-The DOM is one example of a *storage system* and so interactions with it
+The DOM is one example of a _storage system_ and so interactions with it
 should be done via commands. In order to operate on the DOM element
 referenced by an `ElementIdentifier`, create a CommandManager using the
 `withDomActions` function. This adds a `getElement` function to the command
@@ -502,6 +485,96 @@ function form(root: HTMLBuilder) {
 }
 ```
 
+### shadowRoot
+
+To attach a shadow DOM root to an element, use the `shadowRoot` function on
+the element's `config` property. `shadowRoot` takes a configuration function,
+just like an element function. The `config` property sets options for the
+shadow root and the `children` property builds the content of the shadow
+root. The element's own children are its light DOM children, which
+can be displayed within the shadow root via a `slot` element.
+
+```
+const clickCount = container({ initialValue: 0 })
+
+function view(root: HTMLBuilder) {
+  root.div(el => {
+    el.config.shadowRoot(el => {
+      el.config.shadowrootmode("open")
+      el.children
+        .p(el => {
+          el.children.textNode(get => `Clicks: ${get(clickCount)}`)
+        })
+        .slot()
+    })
+    el.children.button(el => {
+      el.config.on("click", () => update(clickCount, (current) => current + 1))
+      el.children.textNode("Count!")
+    })
+  })
+}
+```
+
+The content of a shadow root is built just like any other view. Text
+nodes and attributes can depend on state, and event handlers work as usual.
+In the example above, clicking the button in the light DOM updates the text
+inside the shadow root -- and only that text.
+
+The following options can be set on the shadow root's `config` property:
+
+- `shadowrootmode` -- either `"open"` or `"closed"`. If no mode is specified,
+  the shadow root will be open.
+- `shadowrootdelegatesfocus` -- when true, focusing the host element moves
+  focus to the first focusable element in the shadow root.
+- `shadowrootclonable`, `shadowrootserializable`, and
+  `shadowrootcustomelementregistry`
+
+Only certain elements may host a shadow root, so the `shadowRoot` function is
+only available on those elements: `article`, `aside`, `blockquote`, `body`,
+`div`, `footer`, `h1` through `h6`, `header`, `main`, `nav`, `p`, `section`,
+and `span`. It's also available on elements created with the `element`
+function, for use with custom elements.
+
+When a view is rendered in the browser, the shadow root is attached to the
+element directly. When a view is rendered on the server -- either as a string
+or as a stream -- the shadow root is rendered as a _declarative shadow root_:
+a `template` element with a `shadowrootmode` attribute. The browser turns this
+into a shadow root when it parses the HTML, and `activateZone` will activate
+any stateful content or event handlers inside it. Note that if a server-rendered
+shadow root has content that depends on state or handles events, it must be
+open; stateful content in a closed shadow root will not be activated.
+
+#### Declarative shadow roots for custom elements
+
+Use the `template` function to add a `template` element to a view. The
+content of a template must be static -- it may not depend on state or
+handle events. When rendered in the browser, spheres will not add the
+template to the DOM at all.
+
+It's possible to write a declarative shadow root by hand with the `template`
+function. This is useful when rendering a custom element on the server that
+manages its own shadow root:
+
+```
+function view(root: HTMLBuilder) {
+  root.element("my-card", el => {
+    el.children.template(el => {
+      el.config.shadowrootmode("open")
+      el.children.p(el => {
+        el.children.textNode("Rendered on the server!")
+      })
+    })
+  })
+}
+```
+
+Since the declarative shadow root only exists in HTML that is parsed by
+the browser, the custom element should attach its own shadow root if one
+does not already exist -- for example, when the view is rendered in the
+browser instead of on the server. In most cases, prefer the `shadowRoot`
+function, which works whether the view is rendered in the browser or on
+the server.
+
 ### Rendering Views
 
 To render a view in a web browser, use `renderToDOM`. Specify the
@@ -519,7 +592,6 @@ interface RenderResult {
 
 function renderToDOM(store: Store, element: Element, view: HTMLDisplay): RenderResult
 ```
-
 
 ### Server-side Rendering
 
@@ -620,7 +692,7 @@ activate any views. The promise returned by `activateZone` will resolve when
 streaming is complete.
 
 Advanced use case: If your application uses multiple stores, you can specify
-`zones` for each store. Each zone's store should be accessible in the root 
+`zones` for each store. Each zone's store should be accessible in the root
 store passed to `createStreamRenderer` via the token provided in the `zone`
 function.
 
@@ -659,7 +731,7 @@ export default defineConfig({
 With the `spheres` plugin, vite will build the server bundle and the client bundle
 based on the entry points provided. The `client` and `server` objects also
 optionally accept a `build` attribute that allows you to specify any vite
-`BuildEnvironmentOptions`. 
+`BuildEnvironmentOptions`.
 
 The client entry points should
 correspond to the `activationScripts` referenced when creating the
@@ -667,7 +739,7 @@ string renderer or stream renderer on the server. These script references
 will be transformed to load the appropriate vite optimized files in
 the client. Additionally, if you are rendering a full html page on the
 server via spheres, paths referenced in `link` elements (like ./src/styles.css) or
-`script` elements will be replaced with the vite optimized references. 
+`script` elements will be replaced with the vite optimized references.
 
 The `spheres` plugin will also inject the vite dev server client when
 running locally via `vite dev`.
