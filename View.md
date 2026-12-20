@@ -20,7 +20,7 @@ functions. Furthermore, all state is handled in terms of `spheres/store`
 State Tokens. There are no components; there are no props; there are no
 hooks. There are only view-generating functions that reference State Tokens.
 
-View functions can reference State Tokens in two says.
+View functions can reference State Tokens in two ways.
 
 First, the value of a particular HTML attribute or text node can depend
 on state. In this case, a function can be provided that generates this
@@ -43,7 +43,7 @@ updates.
 
 ## An Example
 
-Consider a simple counter appliction. The application logic consists of
+Consider a simple counter application. The application logic consists of
 a single `Container` that holds the counter value. The
 view shows text with the current counter value. A button is defined with
 an event handler that produces a message to update the counter. As the
@@ -51,7 +51,7 @@ button is clicked, the text with the counter value is the only part of the
 view that will be re-rendered.
 
 ```
-import { HTMLBuilder } from "spheres/view";
+import { HTMLBuilder, renderToDOM } from "spheres/view";
 import { container, update, createStore } from "spheres/store";
 
 const clickCount = container({ initialValue: 0 })
@@ -151,8 +151,8 @@ referenced by the `myItems` state token changes. We render this in a browser
 like so:
 
 ```
-const root = document.getElementById("my-app")
-renderToDom(new Store(), root, listView)
+const root = document.getElementById("my-app")!
+renderToDOM(createStore(), root, listView)
 ```
 
 Notice that we provided a reference to a store to the `renderToDOM` function.
@@ -193,8 +193,8 @@ function view(root: HTMLBuilder) {
 }
 ```
 
-A textNode may take a string value or a `Stateful<string>`, which is a function
-based on state that produces a string: `(get: GetState) => string | undefined`.
+A textNode may take a string value or a `Stateful<string | undefined>`, which is
+a function based on state: `(get: GetState) => string | undefined`.
 For example:
 
 ```
@@ -216,7 +216,17 @@ Use the `subview` function to compose small View functions into more
 complicated structures.
 
 `subview` takes an `HTMLView` or an `SVGView` depending on whether you are using
-an `HTMLBuilder` or an `SVGBuilder`:
+an `HTMLBuilder` or an `SVGBuilder`. For example:
+
+```
+function view(root: HTMLBuilder) {
+  root.main(el => {
+    el.children
+      .subview(headerView)
+      .subview(contentView)
+  })
+}
+```
 
 #### svg
 
@@ -226,7 +236,7 @@ function. For example:
 ```
 function view(root: HTMLBuilder) {
   root.main(el => {
-    el.subview(svg(el => {
+    el.children.subview(svg(el => {
       el.config.width("300").height("200")
       el.children.circle(el => {
         el.config
@@ -267,7 +277,7 @@ function itemView(useItem: UseItem<Item>): HTMLView {
   return (root: HTMLBuilder) => {
     root.li(el => {
       el.children.textNode(useItem((item, get) => {
-        return `${item.data} is at index ${item.index}`
+        return `${item.data.name} is at index ${item.index}`
       }))
     })
   }
@@ -277,6 +287,29 @@ function itemView(useItem: UseItem<Item>): HTMLView {
 `subviews` matches items to the views it already rendered by identity, so a
 query that rebuilds its items on every update will rebuild every view. Attach a
 [reconciler](Reconcilers) to the state token to carry unchanged items forward.
+
+Or, use [split](Store#split) to give each item its own state token. Then, when the
+contents of an item change, only the parts of its view that depend on the changed
+state will update, and no views in the list are rebuilt:
+
+```
+const tasks = container<Array<Task>>({ initialValue: [] })
+const taskStates = split(tasks, task => task.id)
+
+function view(root: HTMLBuilder) {
+  root.ul(el => {
+    el.children.subviews(get => get(taskStates), taskView)
+  })
+}
+
+function taskView(useItem: UseItem<State<Task>>): HTMLView {
+  return (root: HTMLBuilder) => {
+    root.li(el => {
+      el.children.textNode(useItem((item, get) => get(item.data).label))
+    })
+  }
+}
+```
 
 #### subviewMatching
 
@@ -298,7 +331,7 @@ predicates match then the `default` view will be rendered or nothing
 at all if no default is set.
 
 In the case of `withConditions`, the `when` function takes a stateful
-predicate (`Stateful<boolean>`) and a view funcyion. The first condition
+predicate (`Stateful<boolean>`) and a view function. The first condition
 that returns true will have its associated view function rendered. If no
 conditions are true then the `default` view will be rendered or nothing
 at all if no default is set.
@@ -325,21 +358,23 @@ function view (root: HTMLBuilder) {
 
 ### Stateful Attributes
 
-All attribute functions may take either a value `T` (usually a string)
-or a `Stateful<T>` value:
+All attribute functions may take either a value (usually a `string`)
+or a function based on state that produces that value or `undefined`:
 
 ```
-type Stateful<T> = (get: GetState) => T | undefined
+type Stateful<T> = (get: GetState) => T
 ```
 
-which is just a function based on state that produces a value. For example,
+So, an attribute with a string value accepts a `string` or a
+`Stateful<string | undefined>`. If the value is `undefined` then the attribute
+will not be set on the element. For example,
 to change the class of an element based on some state:
 
 ```
 const isError = container({ initialValue: false })
 
 function view(root: HTMLBuilder) {
-  root.div({ config } => {
+  root.div(({ config }) => {
     config
       .class((get) => get(isError) ? "error-class" : "ok-class")
   })
@@ -364,7 +399,7 @@ value to the `attribute` function.
 
 ```
 function view (root: HTMLBuilder) {
-  root.div({ config } => {
+  root.div(({ config }) => {
     config
       .attribute("my-attr", "my-value")
   })
@@ -382,7 +417,7 @@ a `Stateful<string>`.
 
 ```
 function view (root: HTMLBuilder) {
-  root.div({ config } => {
+  root.div(({ config }) => {
     config
       .dataAttribute("sports", "bowling")
   })
@@ -397,6 +432,8 @@ function view (root: HTMLBuilder) {
 
 Provide an HTML string or `Stateful<string>` to be set as the content of this
 element. Any children set on the element will be ignored.
+
+The HTML is not escaped, so do not use `innerHTML` with untrusted content.
 
 #### aria
 
@@ -413,6 +450,23 @@ function view (root: HTMLBuilder) {
 // Generates
 //
 // <div aria-hidden="true"></div>
+```
+
+#### value
+
+For `input` and `textarea` elements, the `value` function sets the element's `value`
+property. Provide a `Stateful<string>` to control the element with state.
+
+```
+const note = container({ initialValue: "" })
+
+function view (root: HTMLBuilder) {
+  root.textarea(({ config }) => {
+    config
+      .value((get) => get(note))
+      .on("input", (evt) => write(note, (evt.target as HTMLTextAreaElement).value))
+  })
+}
 ```
 
 #### on
@@ -445,7 +499,7 @@ to work with.
 const elementId = elementIdentifier<HTMLInputElement>()
 
 function view (root: HTMLBuilder) {
-  root.input({ config } => {
+  root.input(({ config }) => {
     config.elementIdentifier(elementId)
   })
 }
@@ -580,166 +634,18 @@ the server.
 To render a view in a web browser, use `renderToDOM`. Specify the
 `Store` that will manage state token values and process any messages dispatched
 as a result of events. Then specify an element in the DOM to replace with
-the rendered view. Finally, specify a view function or template view. `renderToDOM`
-returns a `RenderResult` that provides a reference to the root node and a function
-to call to unmount the view.
+the rendered view. Finally, specify a view function. `renderToDOM`
+returns a `RenderResult` that provides a function to call to unmount the view.
 
 ```
 interface RenderResult {
-  root: Node
   unmount: () => void
 }
 
-function renderToDOM(store: Store, element: Element, view: HTMLDisplay): RenderResult
+function renderToDOM(store: Store, element: Element, view: HTMLView): RenderResult
 ```
 
 ### Server-side Rendering
 
-For applications that render views on the server as HTML that will be
-sent to the browser, use `createStringRenderer` to create an `HTMLStringRenderer`
-that can generate HTML text based on values in a Store.
-
-```
-type SerializableState = Container<any> | SuppliedState<any>
-
-type StateManifest = Record<string, SerializableState>
-
-interface RendererOptions {
-  stateManifest?: StateManifest
-  activationScripts?: Array<string>
-}
-
-type HtmlStringRenderer = (store: Store) => string
-
-function createStringRenderer(view: HTMLView, options?: RendererOptions): HtmlStringRenderer
-```
-
-Create the HTMLStringRenderer once and reuse it on different requests
-with different store values. The HTMLStringRenderer provides an
-optimized mechanism for generating HTML based on values in a Store
-without having to render the entire view to HTML each time it is called.
-
-If the server supplies values to the Store used when generating the HTML
-string, then these values will need to be synced with the client in order
-for the spheres application to run correctly. Provide a `StateManifest` in
-the `RendererOptions` to specify which state tokens should be serialized
-and provided to the client. And specify the path to any scripts that should
-be loaded and invoked on the client to activate the view.
-
-On the client, use `activateZone` in your activation script to activate
-the spheres application with the serialized state from the server.
-
-```
-interface ActivationOptions {
-  storeId?: string
-  stateManifest?: StateManifest
-  configureStore?: (store: Store) => void
-  setupView: (activate: (element: Element, view: HTMLView) => void) => void
-}
-
-interface ActivatedZone {
-  store: Store
-}
-
-function activateZone(options: ActivationOptions): Promise<ActivatedZone>
-```
-
-Provide the same `StateManifest` on the client when calling `activateZone` as
-you used on the server. Note that it's only necessary to activate views
-that should respond to user activity in the client application. So, it's possible
-to use spheres to generate HTML for a full page on the server, but only
-activate on the client the parts of that page that should respond to
-user activity.
-
-### Server-side Streaming
-
-If the server needs to load data to generate HTML, it's possible to begin
-streaming any generated HTML to the client and then later stream the data
-when it has been fetched, allowing the client to update the view as that
-data is provided.
-
-To accomplish this, use the `createStreamRenderer` function to generate a
-`HTMLStreamRenderer`
-
-```
-interface ZoneOptions {
-  stateManifest?: StateManifest
-  activationScripts?: Array<string>
-  store: State<Store>
-  mountPoint: string
-}
-
-function zone(view: HTMLView, options: ZoneOptions): Zone
-
-interface StreamOptions {
-  stateManifest?: StateManifest
-  activationScripts?: Array<string>
-  zones?: Array<Zone>
-}
-
-type HTMLStreamRenderer = (store: Store) => ReadableStream
-
-function createStreamRenderer(view: HTMLView, options?: StreamOptions): HTMLStreamRenderer
-```
-
-Use the `ReadableStream` provided by passing the store to the `HTMLStreamRenderer`
-function to stream content to the client. As data is written to the store,
-it will be serialized and written to the `ReadableStream`. Once the store
-is completely initialized, the stream will be closed.
-
-On the client, use the `activateZone` function in your activation script to
-activate any views. The promise returned by `activateZone` will resolve when
-streaming is complete.
-
-Advanced use case: If your application uses multiple stores, you can specify
-`zones` for each store. Each zone's store should be accessible in the root
-store passed to `createStreamRenderer` via the token provided in the `zone`
-function.
-
-### Vite Plugin
-
-For a production build of a server-side rendered or server-side streamed
-spheres application, you'll probably want to use [vite](https://vite.dev)
-with the provided spheres plugin. For example, in your vite config:
-
-```
-import { defineConfig } from "vite"
-import { spheres } from "spheres/server"
-
-export default defineConfig({
-  build: {
-    target: "esnext",
-  },
-  plugins: [
-    spheres({
-      client: {
-        entries: {
-          client: "./src/index.ts",
-          styles: "./src/styles.css",
-        }
-      },
-      server: {
-        entries: {
-          server: "./deploy/cloudRun-bun/run.ts",
-        }
-      }
-    })
-  ]
-})
-```
-
-With the `spheres` plugin, vite will build the server bundle and the client bundle
-based on the entry points provided. The `client` and `server` objects also
-optionally accept a `build` attribute that allows you to specify any vite
-`BuildEnvironmentOptions`.
-
-The client entry points should
-correspond to the `activationScripts` referenced when creating the
-string renderer or stream renderer on the server. These script references
-will be transformed to load the appropriate vite optimized files in
-the client. Additionally, if you are rendering a full html page on the
-server via spheres, paths referenced in `link` elements (like ./src/styles.css) or
-`script` elements will be replaced with the vite optimized references.
-
-The `spheres` plugin will also inject the vite dev server client when
-running locally via `vite dev`.
+Views can also be rendered on the server -- as a string or as a stream -- and then
+activated in the browser. See the docs on [spheres/server](Server).

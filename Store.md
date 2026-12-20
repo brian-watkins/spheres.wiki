@@ -67,19 +67,20 @@ with a mechanism for persisting data between program runs.
 `spheres/store` offers two methods for defining implementation details
 for the storage system.
 
-First, `ContainerHooks` offer the ability to
-run storage mechanisms when a Container is first registered with the
-Store and each time it receives a new message. These storage mechanisms
-can set the Meta state of the container and eventually, after the mechanism
-is complete, pass on a value to be represented by the container.
+First, *hooks* offer the ability to run storage mechanisms during the lifecycle
+of a Container: `StoreHooks` run when any Container is first registered with the
+Store, and `ContainerHooks` run each time a particular Container receives a new
+message. These storage mechanisms can set the Meta state of the container and
+eventually, after the mechanism is complete, pass on a value to be represented
+by the container.
 
 Second, a `Command` is a special token that defines a message that can be
 sent directly to the storage system and handled by a `CommandManager`. A
 `CommandManager` can set the Meta state and provide values to any Supplied
 State.
 
-Storage system details are defined on the store via the `useContainerHooks`
-and `useCommand` methods.
+Storage system details are defined on the store via the `useHooks`,
+`useContainerHooks`, and `useCommand` functions.
 
 A program using `spheres/store` is not required to define any details about
 a storage system. If no storage system is defined, program state will remain in
@@ -95,7 +96,7 @@ that increments the count when receiving an `increment` message.
 ```
 const counter = container({
   initialValue: 0,
-  update: (message, current) => {
+  update: (message: string, current) => {
     if (message === "increment") {
       return { value: current + 1 }
     } else {
@@ -133,8 +134,10 @@ program ends. We can fix that by adding details about a storage system.
 We'll use local storage to persist the counter value:
 
 ```
-initialize(store, counter, ({ supply }) => {
-  supply(Number(localStorage.getItem("counter-value") ?? 0))
+const store = createStore({
+  init: async ({ supply }) => {
+    supply(counter, Number(localStorage.getItem("counter-value") ?? 0))
+  }
 })
 
 useEffect(store, {
@@ -145,9 +148,9 @@ useEffect(store, {
 })
 ```
 
-The `initialize` function provides an opportunity to set the initial
-value of the container in a store -- here we set it to the value that's found in
-local storage. We also register an effect with the store that persists
+The `init` function provides an opportunity to set the initial
+value of containers in a store -- here we set the counter to the value that's
+found in local storage. We also register an effect with the store that persists
 the counter value in local storage upon each update.
 
 In this way, we can add persistence via the browser's
@@ -159,7 +162,7 @@ localStorage without changing the logic of our application.
 ### Get State Values
 
 ```
-type GetState = <T, M>(state: State<T, M>) => T
+type GetState = <T>(state: State<T>) => T
 ```
 
 The `GetState` type refers to a function that can be called with a state
@@ -198,9 +201,9 @@ state tokens come to represent a new value. Either provide the query to the
 
 #### Meta State
 
-Meta state is used to convey information from the storage syatem *about*
+Meta state is used to convey information from the storage system *about*
 supplied state or a container. Program authors do not create Meta state directly
-but may reference it in from a reactive query or an effect.
+but may reference it from a reactive query or an effect.
 
 Meta state is of type `State<Meta<M,E>>` where the `Meta` type is defined as follows:
 
@@ -223,6 +226,14 @@ interface ErrorMessage<M, E> {
 type Meta<M, E> =  OkMessage | PendingMessage<M> | ErrorMessage<M, E>
 ```
 
+When supplying a value for Meta state -- in a `CommandManager`, for example --
+use the `ok`, `pending`, and `error` functions to create these objects:
+
+```
+supply(meta(suppliedStateToken), pending())
+supply(meta(suppliedStateToken), error("Something went wrong!"))
+```
+
 
 #### Supplied State
 
@@ -233,10 +244,11 @@ interface SuppliedStateInitializer<T> {
   reconciler?: Reconciler<T>
 }
 
-function supplied<T, M = any, E = any>(initializer: SuppliedStateInitializer<T>): SuppliedState<T, M, E>
+function supplied<T, E = any>(initializer: SuppliedStateInitializer<T>): SuppliedState<T, E>
 ```
 
-Set the `M` and `E` types in order to properly type the supplied state's Meta state.
+Set the `E` type in order to properly type the `reason` for an error in the
+supplied state's Meta state.
 
 To access the Meta state token associated with a `SuppliedState` use the `meta` function
 like so `meta(suppliedStateToken)`.
@@ -250,15 +262,25 @@ export interface UpdateResult<T> {
   message?: StoreMessage<any>
 }
 
+interface StateWithCells {
+  cell<S>(initial: S): Cell<S>
+}
+
 interface ContainerInitializer<T, M> {
   name?: string
-  initialValue: T | Stateful<T>,
-  update?: (message: M, current: T) => UpdateResult<T>
+  initialValue: T | ((this: StateWithCells, get: GetState) => T)
+  update?: (this: StateWithCells, message: M, current: T) => UpdateResult<T>
   reconciler?: Reconciler<T>
 }
 
 function container<T, M = T, E = any>(initializer: ContainerInitializer<T, M>): Container<T, M, E>
 ```
+
+The `initialValue` may be a function, which can use the value of other state
+tokens. The function runs each time the container is initialized in a store and
+each time the container is reset, so the initial value is created fresh for every
+store. It is not a *reactive* query: the container will not change when the state
+tokens it references come to represent new values.
 
 Define an `update` function if this container should accept messages of type
 `M` that it will convert to values of type `T` and return along with an
@@ -266,6 +288,129 @@ optional `StoreMessage`. An `update` function is optional.
 
 To access the Meta state token associated with a `Container` use the `meta` function
 like so `meta(containerToken)`.
+
+
+#### Cells
+
+Sometimes the value of a container is made up of parts that change independently,
+like a form with many fields or a list of records. Use a `Cell<T>` for each part
+that should be independently subscribable and writable.
+
+Create cells by calling `this.cell` inside a container's `initialValue` or `update`
+function:
+
+```
+const people = container<Array<Cell<string>>, string>({
+  initialValue() {
+    return [this.cell("Cool Dude")]
+  },
+  update(name, current) {
+    return { value: [...current, this.cell(name)] }
+  }
+})
+```
+
+Note that these must be written as methods or regular functions. An arrow function
+does not have access to `this.cell`.
+
+Use the container's `at` function to reference a cell:
+
+```
+const firstPerson = people.at(list => list[0])
+
+store.dispatch(write(firstPerson, "Awesome Person"))
+```
+
+Writing to a cell does not notify subscribers of the container itself.
+
+When an `update` function returns a new value, reuse the existing cells from the
+current value and only create cells for new data. That way, anything that depends
+on the existing cells stays connected to them.
+
+
+### Nested State
+
+```
+at<S extends State<any>>(locator: (value: T) => S): StateReference<S>
+```
+
+The value represented by a state token may itself contain state tokens or cells.
+Use the `at` function -- available on containers, supplied state, and derived
+state -- to get a `StateReference` to the nested state. The reference can be used
+like the state it locates: read it in a reactive query or, if the nested state
+is writable, write messages to it.
+
+```
+const name = container({ initialValue: "Cool Dude" })
+const leader = supplied({ initialValue: { name } })
+
+useEffect(store, {
+  run: (get) => console.log(get(leader.at(person => person.name)))
+})
+```
+
+A `StateReference` follows the outer token. If the outer token comes to represent
+a value with different nested state, then the reference will switch to that state.
+
+A `StateReference` has an `at` function too, so calls can be chained to reach more
+deeply nested state. The function passed to `at` may also return a Meta state
+token: `leader.at(person => meta(person.name))`.
+
+
+### Collections
+
+```
+interface CollectionInitializer<Key, S extends State<any>> {
+  name?: string
+  generator: (id: Key) => S
+}
+
+function collection<Key, S extends State<any>>(
+  initializer: CollectionInitializer<Key, S> | ((id: Key) => S)
+): Collection<Key, S>
+
+class Collection<Key, S extends State<any>> {
+  token(key: Key): StateTokenHandle<S>
+}
+```
+
+Use a `collection` to create state tokens on demand, one for each key.
+
+```
+const scores = collection((playerId: string) => container({ initialValue: 0 }))
+
+store.dispatch(write(scores.token("player-1"), 27))
+```
+
+The `token` function returns a `StateTokenHandle`, which can be used like the token
+it stands for: read it, write to it, reset it, or pass it to `meta` or
+`useContainerHooks`. It also has an `at` function for referencing nested state.
+
+The generator creates a token the first time its key is used in a store. Each store
+has its own tokens, so a generator may run more than once for the same key and
+should depend only on that key. And since `token` returns a new handle each time
+it's called, don't compare handles to determine if they refer to the same state.
+
+When a collection is defined inside a view function, its tokens are discarded when
+that view is removed.
+
+
+### Split
+
+```
+function split<T>(list: State<Array<T>>, key: (item: T) => string): State<Array<State<T>>>
+```
+
+Use `split` to turn a state token for a list of items into a state token for
+a list of state tokens, one per item. The resulting list changes only when items
+are added, removed, or reordered. When the contents of an item change, only the
+state token for that item is updated.
+
+The `key` function must return a unique value for each item. The state tokens for
+each item are read-only; to change an item, write to the original list.
+
+This is especially useful for rendering lists. See [subviews](View#subviews)
+for an example.
 
 
 ### Store
@@ -297,6 +442,9 @@ Provide an `init` function to set the initial value of containers or supplied
 state in the store. Use the `Store.initialized` promise to await for
 initialization to complete.
 
+Values supplied before the first `await` in the `init` function are available as
+soon as `createStore` returns.
+
 Use the Store's `dispatch` method to send messages to the Store -- objects of type
 `StoreMessage`. There are several cases of `StoreMessage`:
 
@@ -304,17 +452,18 @@ Use the Store's `dispatch` method to send messages to the Store -- objects of ty
 #### WriteMessage
 
 ```
-write<T, M = T>(container: Container<T, M>, value: M): WriteMessage<T, M>
+write<T, M>(state: WritableState<T, M>, value: M): WriteMessage<T, M>
 ```
 
 Generate a `WriteMessage` with the `write` function. Use this to send a
-message to a Container.
+message to a Container, or to a writable reference like a cell or a token from
+a collection.
 
 
 #### UpdateMessage
 
 ```
-update<T, M = T>(container: Container<T, M>, generator: (current: T) => M): UpdateMessage<T, M>
+update<T, M>(state: WritableState<T, M>, generator: (current: T) => M): UpdateMessage<T, M>
 ```
 
 Generate an `UpdateMessage` with the `update` function. Use this to send a
@@ -325,7 +474,7 @@ on its current state.
 #### ResetMessage
 
 ```
-reset<T, M = T>(container: Container<T, M>): ResetMessage<T, M>
+reset<T>(container: ResettableState<T>): ResetMessage<T>
 ```
 
 Generate a `ResetMessage` with the `reset` function. Use this to reset
@@ -345,7 +494,7 @@ arbitrary function. Useful to sequence changes when using BatchMessages.
 #### BatchMessage
 
 ```
-batch(messages: Array<StoreMessage<any>>): BatchMessage
+batch(messages: ReadonlyArray<StoreMessage<any>>): BatchMessage
 ```
 
 Generate a `BatchMessage` with the `batch` function. Use this to dispatch
@@ -368,6 +517,17 @@ The generated message will be dispatched to the store immediately after
 the `UseMessage` is processed.
 
 
+#### ExecMessage
+
+```
+exec<M>(command: Command<M>, message: M): ExecMessage<M>
+```
+
+Generate an `ExecMessage` with the `exec` function. Use this to send a message
+to the `CommandManager` registered for a [Command](#commands). If the command
+does not take a message, just provide the command: `exec(myCommand)`.
+
+
 ### Configuring the Store
 
 There are several functions that allow for configuring the store by defining hooks,
@@ -380,7 +540,7 @@ Use hooks to interact with the lifecycle of a container.
 #### StoreHooks
 
 ```
-export interface RegisterHookActions {
+interface RegisterHookActions {
   get: GetState,
   supply(value: any): void
   pending(value?: any): void
@@ -411,10 +571,10 @@ interface WriteHookActions<T, M, E> {
 }
 
 interface ContainerHooks<T, M, E = unknown> {
-  onWrite?(message: M, actions: WriteHookActions<T, M, E>): void
+  onWrite(message: M, actions: WriteHookActions<T, M, E>): void
 }
 
-function useContainerHooks<T, M, E>(store: Store, container: Container<T, M>, hooks: ContainerHooks<T, M, E>): void
+function useContainerHooks<T, M, E>(store: Store, container: Container<T, M, E> | StateTokenHandle<Container<T, M, E>>, hooks: ContainerHooks<T, M, E>): void
 ```
 
 Register `ContainerHooks` for a particular Container in a Store via the
@@ -443,16 +603,17 @@ about the message (the `M` type) that must be passed when invoking it
 with the `exec` StoreMessage.
 
 Use the optional `trigger` attribute to define a *reactive* query that will
-run to invoke the command with the resulting message every time one of the
-referenced state tokens comes to represent a new value.
+run to invoke the command with the resulting message when the command is registered
+via `useCommand` and then every time one of the referenced state tokens comes to
+represent a new value.
 
 Call the `useCommand` function to register a `CommandManager`
 for a particular `Command` in a Store.
 
 ```
 interface CommandActions {
-  get<T, M>(state: State<T, M>): T
-  supply<T, M, E>(state: SuppliedState<T, M, E>, value: T): void
+  get<T>(state: State<T>): T
+  supply<T>(state: PublishableState<T>, value: T): void
   dispatch(message: StoreMessage): void
 }
 
@@ -491,7 +652,18 @@ a `ReactiveEffectHandle` that provides a method for unsubscribing the effect fro
 future updates.
 
 A `ReactiveEffect` implements an optional `init` function and a required `run`
-function that defines a *reactive* query. The `init` function is run immediately
-when the Effect is registered with the store via `useEffect`. The `run` function will be
-executed any time the state tokens referenced in the definition come to
-represent a new value.
+function. Both are *reactive* queries: `run` will be executed any time the state
+tokens referenced by the most recent query come to represent a new value.
+
+When the effect is registered with the store via `useEffect`, the `init` function is
+run immediately. If there is no `init` function, then the `run` function is run
+immediately instead. So, provide an `init` function if the side effect should only
+occur on subsequent changes. In that case, be sure to reference the relevant state
+tokens in `init`, since that's what subscribes the effect to them:
+
+```
+useEffect(store, {
+  init: (get) => { get(counter) },
+  run: (get) => console.log(`Count changed: ${get(counter)}`)
+})
+```

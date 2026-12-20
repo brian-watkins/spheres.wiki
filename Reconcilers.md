@@ -277,6 +277,13 @@ untouched groups by reference, a new object only for the group that changed,
 its unchanged messages by reference, and a new object only for the message you
 edited.
 
+## Using split Instead
+
+With a reconciler, when the contents of an item change, `subviews` will still recreate
+the view for that item. If you'd like to keep the view and update only the parts that
+depend on the change, use [split](Store#split) to create a state token for each item
+in the list.
+
 ## When Not to Use a Reconciler
 
 A reconciler walks your data on every update, so it is not free.

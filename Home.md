@@ -4,9 +4,10 @@ Write browser-based web applications using Typescript. Spheres features:
 - state management that separates application logic from state storage details
 - a declarative view framework that supports fine-grained reactive updates
 
-Spheres is divided into two main modules.
+Spheres is divided into three main modules.
 - `spheres/store` provides state management. [Docs](Store)
 - `spheres/view` provides a framework for building browser-based views. [Docs](View)
+- `spheres/server` renders views on the server, as a string or a stream. [Docs](Server)
 
 In addition, `spheres/store/reconciler` provides functions for controlling how a
 state token updates as its value changes. [Docs](Reconcilers)
@@ -45,7 +46,7 @@ Enjoy!
 Here's a simple counter app:
 
 ```
-import { renderToDOM } from "spheres/view";
+import { HTMLBuilder, renderToDOM } from "spheres/view";
 import { container, update, createStore } from "spheres/store";
 
 const clickCount = container({ initialValue: 0 })
@@ -64,7 +65,7 @@ function counter (root: HTMLBuilder) {
   })
 }
 
-renderToDOM(createStore(), document.getElementById("app"), counter)
+renderToDOM(createStore(), document.getElementById("app")!, counter)
 ```
 
 Find [more examples here](https://github.com/brian-watkins/spheres/tree/main/examples).
